@@ -55,6 +55,7 @@ fi
 [[ -n "$python" ]] || { usage >&2; exit 2; }
 source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 project="$(dirname -- "$source_dir")"
+audio_sr_source="$project/effects/audio_sr"
 data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
 runtime_dir="${runtime_dir:-$data_home/openvino-bridge-runtime}"
 extension_dir="${extension_dir:-$data_home/Audacity/Audacity4/extensions/openvino-bridge}"
@@ -177,10 +178,10 @@ mkdir -p -- "$stage/effects" "$stage/platform/linux/x86_64"
 bash "$source_dir/build_linux.sh" "$stage/platform/linux/x86_64/openvino_bridge_native.so"
 cp -- "$source_dir/manifest.json" "$stage/manifest.json"
 cp -- "$source_dir/effects/super_resolution.js" "$stage/effects/"
-cp -- "$project"/audio_sr_*.py "$stage/"
+cp -- "$audio_sr_source"/audio_sr_*.py "$stage/"
 cp -- "$project/ov_bridge.py" "$project/awake_clock.py" \
-    "$project/job_expiry.py" "$project/patch_audiosr_groupnorm.py" \
-    "$project/openvino_effect_assets.py" "$project/openvino_device.py" "$stage/"
+    "$project/job_expiry.py" "$audio_sr_source/patch_audiosr_groupnorm.py" \
+    "$project/openvino_effect_assets.py" "$audio_sr_source/openvino_device.py" "$stage/"
 if [[ -f "$extension_dir/bridge_config.json" ]]; then
     cp -- "$extension_dir/bridge_config.json" "$stage/bridge_config.json"
     echo 'Copied existing bridge_config.json; applying the requested Linux backend and device.'

@@ -12,8 +12,8 @@ const choices = context.exports.precisionChoices;
 test("native effect paths use the host path separator", function () {
     assert.equal(context.exports.pathJoin("/home/user/bridge/", "ov_bridge.py"),
                  "/home/user/bridge/ov_bridge.py");
-    assert.equal(context.exports.pathJoin("C:\path\to\\bridge\\", "ov_bridge.py"),
-                 "C:\path\to\\bridge\\ov_bridge.py");
+    assert.equal(context.exports.pathJoin("D:\\example\\", "ov_bridge.py"),
+                 "D:\\example\\ov_bridge.py");
 });
 
 test("both registered models show FP32 first", function () {

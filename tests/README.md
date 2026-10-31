@@ -15,6 +15,6 @@ On Windows, use the Python environment configured for the bridge in place of
 python3 tests/test_native.py audacity4-native/build/linux/x86_64/openvino_bridge_native.so
 ```
 
-The root-level `run_*.ps1` scripts are isolated GPU and audio trial launchers.
-They are not part of the portable unit-test suite and may require saved local
-fixtures, model weights, and explicit GPU risk flags.
+Isolated GPU and audio trial launchers are kept under the ignored `local/trials/`
+directory on the development workstation. They need saved local fixtures and
+model weights and are not part of the portable test suite.

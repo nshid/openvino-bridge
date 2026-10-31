@@ -15,7 +15,7 @@ trial sounded smoother on one music passage, but this is not a general preset.
 AudioSR may add unwanted texture to music or heavily distorted sources. Listen
 to the new track against the original before using it for a final master. See
 [the effect's development guide](../audacity4-native/README.md) for current
-limitations and [the porting plan](../EFFECT_PORTING.md) for the other effects.
+limitations and [the effect status](effects.md) for the other effects.
 
 Official downloads and upstream project links are listed in the
-[README](../README.md#official-projects-and-downloads).
+[README](../README.md).
