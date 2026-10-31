@@ -12,9 +12,10 @@ install or update.
 | OpenVINO | `GPU` or `GPU.N` | Intel graphics | Implemented; hardware test pending |
 | Upstream PyTorch | `CUDA` | NVIDIA | Experimental; hardware test pending |
 | Upstream PyTorch | `ROCM` | AMD | Experimental; hardware test pending |
+| Upstream PyTorch | `DML` | AMD, Intel, or NVIDIA in WSL 2 | Experimental; RX550 convolution probe passed, AudioSR model test pending |
 
-OpenVINO's GPU device targets Intel graphics. CUDA and ROCm run the upstream
-AudioSR PyTorch pipeline with a matching vendor build of PyTorch; they do not
+OpenVINO's GPU device targets Intel graphics. CUDA, ROCm, and WSL DirectML run
+the upstream AudioSR PyTorch pipeline with a matching PyTorch build; they do not
 run the OpenVINO IR graphs. The PyTorch route uses a separate GPU worker and
 does not yet support checkpoint resume. A process failure can therefore lose
 its current job. No claim of output parity, speedup, or full song stability is
@@ -35,8 +36,8 @@ shared models, and `mel_24000_cpu.raw` must be present. For Intel GPU, install
 the [Intel graphics runtime](https://docs.openvino.ai/2026/get-started/install-openvino/configurations/configurations-intel-gpu.html)
 first and verify `ov.Core().available_devices` includes a GPU.
 
-For NVIDIA or AMD, install the upstream `audiosr` package and the appropriate
-CUDA or ROCm PyTorch wheel in the same Python environment, along with `numpy`,
+For NVIDIA, AMD ROCm, or WSL DirectML, install the upstream `audiosr` package
+and the appropriate PyTorch build in the same Python environment, along with `numpy`,
 `scipy`, and `soundfile`. Supply a **local** upstream Basic checkpoint to
 `--checkpoint`. To use Speech, also supply the matching Speech checkpoint via
 `--speech-checkpoint`. Check the model distribution terms before copying or
@@ -45,6 +46,14 @@ its GPU. For WSL NVIDIA, first follow the
 [NVIDIA WSL driver instructions](https://docs.nvidia.com/cuda/wsl-user-guide/).
 ROCm in WSL and Intel graphics in WSL depend on your driver and WSL setup;
 these combinations have not been tested here.
+
+For WSL DirectML, use Windows 11, WSL 2, a Windows DirectX 12 GPU driver,
+and `torch-directml` in the selected Linux Python environment. The installer
+checks `/dev/dxg` and executes a small DirectML convolution before changing
+the extension. The RX550 WSL probe passed this check; model loading, operation
+coverage, memory use, and audio output still need testing. The DirectML route
+does not work on a native Linux installation. See
+[Microsoft's WSL PyTorch DirectML guide](https://learn.microsoft.com/en-us/windows/ai/directml/pytorch-wsl).
 
 The [upstream installation guide](https://github.com/haoheliu/versatile_audio_super_resolution#installation)
 lists `audiosr==0.0.7`. Its dependency pins are old, so use Python 3.10 for
@@ -77,7 +86,9 @@ For a CPU install, use `--device CPU`. For NVIDIA use
 `--backend upstream-pytorch --device CUDA --checkpoint /absolute/path/to/basic.ckpt`.
 For AMD use
 `--backend upstream-pytorch --device ROCM --checkpoint /absolute/path/to/basic.ckpt`.
-These two routes do not require `--models`. Add
+For WSL DirectML use
+`--backend upstream-pytorch --device DML --checkpoint /absolute/path/to/basic.ckpt`.
+These three routes do not require `--models`. Add
 `--speech-checkpoint /absolute/path/to/speech.ckpt` if you will use Speech.
 The install validates Python imports and GPU visibility before replacing the
 extension.
@@ -98,7 +109,7 @@ device. Omit `--backend` and `--device` on a later update to keep those values.
 2. Use **Basic** and **Compat (2)** first. The effect should add a 48 kHz track.
    Then try Speech if its model/checkpoint is installed.
 3. Inspect the newest job's `process-*.log`. An Intel GPU test should show
-   `stage=openvino-model-compiled ... device=GPU`; CUDA/ROCm should show
+   `stage=openvino-model-compiled ... device=GPU`; CUDA/ROCm/DML should show
    `stage=upstream-gpu-ready` and a completed window. With `require_gpu`, a
    missing or failed GPU causes an error instead of a silent CPU run.
 4. Compare the output against the input by listening. Try a longer selection
