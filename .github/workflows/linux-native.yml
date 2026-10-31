@@ -9,6 +9,9 @@ on:
       - 'audacity4-native/install_linux.sh'
       - 'audacity4-native/test_native.py'
       - 'audio_sr_float_wav.py'
+      - 'ov_bridge.py'
+      - 'test_bridge_cli.py'
+      - 'test_job_expiry.py'
   workflow_dispatch:
 
 jobs:
