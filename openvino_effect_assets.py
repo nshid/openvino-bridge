@@ -1,0 +1,43 @@
+"""Read-only asset inventory for the Audacity 3 effects awaiting Bridge ports.
+
+Presence of assets is not evidence that an effect can run in Audacity 4.
+"""
+
+from pathlib import Path
+
+
+EFFECT_ASSETS = {
+    "noise_suppression_denseunet": (
+        "noise-suppression-denseunet-ll-0001.xml",
+        "noise-suppression-denseunet-ll-0001.bin",
+    ),
+    "music_separation_htdemucs": (
+        "htdemucs_v4.xml", "htdemucs_v4.bin",
+    ),
+    "whisper_base": (
+        "ggml-base.bin",
+        "ggml-base-encoder-openvino.xml",
+        "ggml-base-encoder-openvino.bin",
+    ),
+    "music_generation_mono": (
+        "musicgen/t5.xml", "musicgen/t5.bin",
+        "musicgen/musicgen-small-tokenizer.xml",
+        "musicgen/musicgen-small-tokenizer.bin",
+        "musicgen/mono/musicgen_decoder_static.xml",
+        "musicgen/mono/musicgen_decoder_combined_weights.bin",
+    ),
+}
+
+
+def inventory(model_root: Path) -> dict:
+    """Check required files without loading models or modifying the install."""
+    result = {}
+    for effect, names in EFFECT_ASSETS.items():
+        missing = [name for name in names if not (model_root / name).is_file()]
+        result[effect] = {
+            "assets_present": not missing,
+            "missing": missing,
+            "audacity4_adapter_implemented": False,
+            "inference_validated": False,
+        }
+    return result

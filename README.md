@@ -42,4 +42,3 @@ For a CLI development starting point, copy
 [bridge_config.template.json](bridge_config.template.json) to a local
 `bridge_config.json` and replace the placeholder paths. The local updater and
 existing workstation configuration are not general-purpose installers.
-
