@@ -21,11 +21,38 @@ does not yet support checkpoint resume. A process failure can therefore lose
 its current job. No claim of output parity, speedup, or full song stability is
 made for the untested hardware paths.
 
+## Open Audacity 4 on Ubuntu or WSL 2
+
+The bridge extension needs a **Linux Audacity 4 process**. The Windows Audacity
+installation cannot load the Linux `.so` extension. On WSL 2, WSLg displays the
+Linux application on the Windows desktop. Install the official x86_64 AppImage
+in the Linux home directory and launch it from the Ubuntu shell:
+
+```bash
+sudo apt update
+sudo apt install -y curl libfuse2
+mkdir -p "$HOME/Applications"
+curl -fL 'https://github.com/audacity/audacity/releases/download/Audacity-4.0.1/audacity-linux-4.0.1-x86_64.AppImage' \
+  -o "$HOME/Applications/audacity-4.0.1-x86_64.AppImage"
+printf '%s  %s\n' \
+  'ca2f04f172124d1f18ac608749854c5d31f04ab266a758c348190c05d9b2087c' \
+  "$HOME/Applications/audacity-4.0.1-x86_64.AppImage" | sha256sum -c -
+chmod +x "$HOME/Applications/audacity-4.0.1-x86_64.AppImage"
+"$HOME/Applications/audacity-4.0.1-x86_64.AppImage"
+```
+
+The checksum and download are from the [official Audacity Linux download
+page](https://www.audacityteam.org/download/linux/). If WSL does not show the
+window, verify WSLg with the [Microsoft GUI application
+guide](https://learn.microsoft.com/en-us/windows/wsl/tutorials/gui-apps).
+Close Audacity before running the bridge installer; launch the same AppImage
+again after installation. Keep the Linux project, virtual environment, and job
+directory on the Linux filesystem for normal use.
+
 ## Prerequisites
 
-Install Audacity 4.0.1 x86_64 for Linux, a C++17 compiler, FFmpeg, and Python
-with `venv`. On Ubuntu, system packages typically include `build-essential`,
-`ffmpeg`, and `python3-venv`. Use a dedicated Python environment and install
+Install a C++17 compiler, FFmpeg, and Python with `venv`. On Ubuntu, install
+`build-essential`, `ffmpeg`, and `python3-venv`. Use a dedicated Python environment and install
 the matching `torch` and `torchaudio` builds using the
 [official PyTorch selector](https://pytorch.org/get-started/locally/).
 
