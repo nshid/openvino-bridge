@@ -33,8 +33,9 @@ plugin packages do not install this Audacity 4 extension.
   remain in [versioned documentation](docs/Home.md).
 
 The current native extension registers **OpenVINO Super Resolution** with Basic
-and Speech AudioSR choices. Basic has FP32/FP16 selection, optional DirectML
-stages, CPU fallbacks, and bounded model reuse. Noise suppression, music
+and Speech AudioSR choices. On Windows, Basic has FP32/FP16 selection, optional
+DirectML stages, CPU fallbacks, and bounded model reuse. The Linux development
+port uses the OpenVINO CPU models with the installed default precision. Noise suppression, music
 separation, Whisper transcription, and music generation are planned and are
 not yet registered in Audacity 4. The former HP-codecX Music pilot remains an
 offline experiment after audible artifacts in a full-band music test.
