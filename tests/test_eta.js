@@ -4,7 +4,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const test = require("node:test");
 
-const source = fs.readFileSync(path.join(__dirname, "effects", "super_resolution.js"), "utf8");
+const source = fs.readFileSync(path.join(__dirname, "..", "audacity4-native", "effects", "super_resolution.js"), "utf8");
 const projectApi = {};
 const context = {
     exports: {},

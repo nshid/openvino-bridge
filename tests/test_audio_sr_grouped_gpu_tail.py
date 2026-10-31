@@ -16,7 +16,7 @@ import numpy as np
 def _load_runner_functions() -> dict:
     # The production runner imports OpenVINO at module load; extract these
     # pure orchestration functions so the tests need no model runtime or GPU.
-    source = Path(__file__).with_name("audio_sr_runner.py")
+    source = Path(__file__).resolve().parents[1] / "audio_sr_runner.py"
     tree = ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
     names = {"_atomic_npz", "_precompute_grouped_gpu_tail", "_short_tail_window",
              "_stage_reuse_prefix"}

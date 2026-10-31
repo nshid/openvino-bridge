@@ -244,7 +244,7 @@ class ResumeTests(unittest.TestCase):
         self.assertEqual(ov_bridge._cap_cpu_threads(3, None), 3)
 
     def test_directml_partial_failure_falls_back_to_missing_cpu_tiles(self):
-        with tempfile.TemporaryDirectory(dir=Path(__file__).parent / "audacity4-native" / "build") as folder:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1] / "audacity4-native" / "build") as folder:
             work = Path(folder)
             settings = runner.HybridVocoderSettings(
                 python=Path("cpu-python"), gpu_python=Path("gpu-python"),
@@ -297,7 +297,7 @@ class ResumeTests(unittest.TestCase):
             self.assertEqual(gpu_commands[0][gpu_commands[0].index("--tile-starts") + 1], "0")
 
     def test_directml_success_uses_no_cpu_vocoder_tiles(self):
-        with tempfile.TemporaryDirectory(dir=Path(__file__).parent / "audacity4-native" / "build") as folder:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1] / "audacity4-native" / "build") as folder:
             work = Path(folder)
             progress = []
             settings = runner.HybridVocoderSettings(
@@ -342,7 +342,7 @@ class ResumeTests(unittest.TestCase):
             self.assertAlmostEqual(progress[7], 0.98)
 
     def test_opt_in_cpu_gpu_vocoder_reserves_independent_tiles(self):
-        with tempfile.TemporaryDirectory(dir=Path(__file__).parent / "audacity4-native" / "build") as folder:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1] / "audacity4-native" / "build") as folder:
             work = Path(folder)
             settings = runner.HybridVocoderSettings(
                 python=Path("cpu-python"), gpu_python=Path("gpu-python"),
@@ -395,7 +395,7 @@ class ResumeTests(unittest.TestCase):
             self.assertEqual(tuple(waveform.shape), (1, 1, runner.CHUNK_SAMPLES))
 
     def test_directml_corrupt_tile_falls_back_to_cpu_only_for_that_tile(self):
-        with tempfile.TemporaryDirectory(dir=Path(__file__).parent / "audacity4-native" / "build") as folder:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1] / "audacity4-native" / "build") as folder:
             work = Path(folder)
             settings = runner.HybridVocoderSettings(
                 python=Path("cpu-python"), gpu_python=Path("gpu-python"),
@@ -439,7 +439,7 @@ class ResumeTests(unittest.TestCase):
             self.assertEqual(cpu_tiles, [2])
 
     def test_directml_launch_failure_uses_cpu_for_all_tiles(self):
-        with tempfile.TemporaryDirectory(dir=Path(__file__).parent / "audacity4-native" / "build") as folder:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1] / "audacity4-native" / "build") as folder:
             work = Path(folder)
             settings = runner.HybridVocoderSettings(
                 python=Path("cpu-python"), gpu_python=Path("gpu-python"),
@@ -479,7 +479,7 @@ class ResumeTests(unittest.TestCase):
             self.assertEqual(cpu_tiles, list(range(8)))
 
     def test_bridge_dry_run_passes_opt_in_directml_paths(self):
-        with tempfile.TemporaryDirectory(dir=Path(__file__).parent / "audacity4-native" / "build") as folder:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1] / "audacity4-native" / "build") as folder:
             root = Path(folder)
             for name in ("audiosr/basic/ddpm.xml", "ffmpeg.exe", "source.wav",
                          "openvino.exe", "cpu.exe", "gpu.exe", "checkpoint.bin",
@@ -524,7 +524,7 @@ class ResumeTests(unittest.TestCase):
                              {"requested": 6, "physical_cores": 4, "selected": 3})
 
     def test_bridge_missing_directml_runtime_keeps_cpu_fallback(self):
-        with tempfile.TemporaryDirectory(dir=Path(__file__).parent / "audacity4-native" / "build") as folder:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1] / "audacity4-native" / "build") as folder:
             root = Path(folder)
             for name in ("audiosr/basic/ddpm.xml", "ffmpeg.exe", "source.wav",
                          "openvino.exe", "cpu.exe", "checkpoint.bin"):
@@ -557,7 +557,7 @@ class ResumeTests(unittest.TestCase):
 
     def test_vocoder_preflight_low_memory_is_recoverable(self):
         with tempfile.TemporaryDirectory(
-            dir=Path(__file__).parent / "audacity4-native" / "build"
+            dir=Path(__file__).resolve().parents[1] / "audacity4-native" / "build"
         ) as folder:
             checkpoint = Path(folder) / "checkpoint.bin"
             checkpoint.touch()
@@ -568,7 +568,7 @@ class ResumeTests(unittest.TestCase):
 
     def test_vocoder_low_ram_waits_then_resumes_tile(self):
         with tempfile.TemporaryDirectory(
-            dir=Path(__file__).parent / "audacity4-native" / "build"
+            dir=Path(__file__).resolve().parents[1] / "audacity4-native" / "build"
         ) as folder:
             progress = []
             settings = runner.HybridVocoderSettings(
@@ -614,7 +614,7 @@ class ResumeTests(unittest.TestCase):
         self.assertEqual([runner._vocoder_timeout_for_attempt(300, True, i)
                           for i in range(5)], [900, 1800, 3600, 7200, 14400])
         self.assertEqual(runner._vocoder_timeout_for_attempt(300, False, 2), 300)
-        with tempfile.TemporaryDirectory(dir=Path(__file__).parent / "audacity4-native" / "build") as folder:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1] / "audacity4-native" / "build") as folder:
             work = Path(folder)
             settings = runner.HybridVocoderSettings(
                 python=Path("unused"), checkpoint=Path("unused"), work_dir=work,
@@ -749,7 +749,7 @@ class ConditioningTests(unittest.TestCase):
             def poll(self):
                 return None
 
-        with tempfile.TemporaryDirectory(dir=Path(__file__).parent / "audacity4-native" / "build") as folder:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1] / "audacity4-native" / "build") as folder:
             root = Path(folder)
             runner._atomic_npz(root / "result_000000.npz",
                                mel=np.zeros((2, 256), dtype=np.float32))

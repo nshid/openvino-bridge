@@ -42,7 +42,7 @@ class MonitorTests(unittest.TestCase):
         self.assertIn("bridge=resume-detected suspended_seconds=1500", output.getvalue())
 
     def test_true_stall_relaunches_from_checkpoint_without_ending_effect(self):
-        build = Path(__file__).parent / "audacity4-native" / "build"
+        build = Path(__file__).resolve().parents[1] / "audacity4-native" / "build"
         with tempfile.TemporaryDirectory(dir=build) as directory:
             output = Path(directory) / "output.wav"
             manifest = output.with_name(output.name + ".audiosr-work") / "run.json"

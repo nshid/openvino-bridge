@@ -19,7 +19,7 @@ import audio_sr_runner as runner
 
 class GroupedShortTailTests(unittest.TestCase):
     def test_two_tail_checkpoints_commit_with_one_tile_each(self):
-        with tempfile.TemporaryDirectory(dir=Path(__file__).parent / "trial-output") as temporary:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1] / "trial-output") as temporary:
             root = Path(temporary)
             checkpoints = set()
             for channel in range(2):

@@ -14,7 +14,7 @@ import job_expiry
 
 class JobExpiryTests(unittest.TestCase):
     def test_only_old_idle_owned_jobs_are_removed(self):
-        build = Path(__file__).parent / "audacity4-native" / "build"
+        build = Path(__file__).resolve().parents[1] / "audacity4-native" / "build"
         with tempfile.TemporaryDirectory(dir=build) as temporary:
             root = Path(temporary) / "OpenVINOBridge"
             root.mkdir()
@@ -64,7 +64,7 @@ class JobExpiryTests(unittest.TestCase):
                 self.assertTrue(folder.exists(), folder.name)
 
     def test_only_expected_plugin_layout_enables_cleanup(self):
-        build = Path(__file__).parent / "audacity4-native" / "build"
+        build = Path(__file__).resolve().parents[1] / "audacity4-native" / "build"
         with tempfile.TemporaryDirectory(dir=build) as temporary:
             root = Path(temporary) / "OpenVINOBridge"
             folder = root / "job-1-2-3"

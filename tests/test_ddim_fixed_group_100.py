@@ -39,7 +39,7 @@ class FixedGroup100Tests(unittest.TestCase):
                 _sources(root, "fp32", 50)
 
     def test_generates_100_step_fixture_from_saved_50_step_condition(self):
-        with tempfile.TemporaryDirectory(dir=Path(__file__).parent / "trial-output") as temporary:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1] / "trial-output") as temporary:
             root = Path(temporary)
             saved_job = root / "saved_job"
             saved_job.mkdir()
