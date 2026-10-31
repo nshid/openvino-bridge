@@ -267,14 +267,17 @@ print(f'PyTorch {requested} GPU: {name} ({device})', flush=True)
 PY
     models="${models:-$runtime_dir/models}"
 fi
-if [[ "$extension_dir" == "$runtime_dir" || "$extension_dir" == "$runtime_dir"/* ]]; then
-    echo 'Keep the Audacity extension outside the writable runtime/job directory.' >&2
+extension_parent="$(dirname -- "$extension_dir")"
+if [[ "$runtime_dir" == "$extension_parent" || "$runtime_dir" == "$extension_parent"/* ||
+      "$extension_dir" == "$runtime_dir" || "$extension_dir" == "$runtime_dir"/* ]]; then
+    echo 'Keep the writable runtime/job directory outside Audacity extensions.' >&2
     exit 2
 fi
 job_root="$runtime_dir/work/audacity4-jobs"
-mkdir -p -- "$job_root" "$(dirname -- "$extension_dir")"
+backup_root="$runtime_dir/extension-backups"
+mkdir -p -- "$job_root" "$extension_parent"
 [[ -w "$job_root" ]] || { echo "Job directory is not writable: $job_root" >&2; exit 2; }
-stage="$(mktemp -d -- "$(dirname -- "$extension_dir")/.openvino-bridge-stage.XXXXXXXX")"
+stage="$(mktemp -d -- "$extension_parent/.openvino-bridge-stage.XXXXXXXX")"
 cleanup() { [[ -z "${stage:-}" ]] || rm -rf -- "$stage"; }
 trap cleanup EXIT
 mkdir -p -- "$stage/effects" "$stage/platform/linux/x86_64"
@@ -346,13 +349,32 @@ path.write_text(json.dumps(config, indent=2) + '\n', encoding='utf-8')
 PY
 "$python" "$source_dir/../tests/test_native.py" "$stage/platform/linux/x86_64/openvino_bridge_native.so"
 "$python" "$stage/ov_bridge.py" --config "$stage/bridge_config.json" diagnostics
+mkdir -p -- "$backup_root"
+# Older installer versions left backups beside the active extension. Audacity
+# scans that directory and treats each backup manifest as another extension.
+for old_backup in "$extension_dir".backup-*; do
+    [[ -d "$old_backup" ]] || continue
+    archived="$backup_root/$(basename -- "$old_backup")"
+    if [[ -e "$archived" ]]; then
+        archived="$archived-$(date +%Y%m%d-%H%M%S)-$$"
+    fi
+    mv -- "$old_backup" "$archived"
+    echo "Archived old extension backup: $archived"
+done
+backup=''
 if [[ -e "$extension_dir" ]]; then
-    backup="$extension_dir.backup-$(date +%Y%m%d-%H%M%S)"
+    backup="$backup_root/$(basename -- "$extension_dir").backup-$(date +%Y%m%d-%H%M%S)-$$"
     [[ ! -e "$backup" ]] || { echo "Backup path exists: $backup" >&2; exit 2; }
     mv -- "$extension_dir" "$backup"
     echo "Previous extension backed up: $backup"
 fi
-mv -- "$stage" "$extension_dir"
+if ! mv -- "$stage" "$extension_dir"; then
+    if [[ -n "$backup" && ! -e "$extension_dir" ]]; then
+        mv -- "$backup" "$extension_dir"
+    fi
+    echo 'Could not install the new extension; restored the previous one.' >&2
+    exit 1
+fi
 stage=''
 echo "Installed: $extension_dir"
 echo "Jobs: $job_root"
