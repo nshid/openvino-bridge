@@ -408,8 +408,8 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
     if upstream_gpu:
         if os.name == "nt":
             raise ValueError("The upstream PyTorch GPU backend currently supports Linux only")
-        if sr.get("device") not in ("CUDA", "ROCM"):
-            raise ValueError("Upstream PyTorch GPU device must be CUDA or ROCM")
+        if sr.get("device") not in ("CUDA", "ROCM", "DML"):
+            raise ValueError("Upstream PyTorch GPU device must be CUDA, ROCM, or DML")
         if resume:
             raise ValueError("Upstream PyTorch GPU jobs do not yet support resume")
         checkpoint = (sr.get("pytorch_speech_checkpoint") if model == "speech"
