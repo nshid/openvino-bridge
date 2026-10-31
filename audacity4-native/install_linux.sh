@@ -3,17 +3,21 @@ set -euo pipefail
 
 usage() {
     cat <<'EOF'
-Usage: bash audacity4-native/install_linux.sh --python /path/to/venv/bin/python \
+Usage: bash audacity4-native/install_linux.sh \
        [--models /path/to/openvino-models] [--backend openvino|upstream-pytorch] \
        [--device CPU|GPU|GPU.N|CUDA|ROCM|DML] [--checkpoint /path/to/basic.ckpt] \
        [--speech-checkpoint /path/to/speech.ckpt] \
+       [--python /path/to/venv/bin/python] \
        [--runtime-dir /writable/location] \
        [--extension-dir /path/to/Audacity4/extensions/openvino-bridge] \
        [--ffmpeg /path/to/ffmpeg]
 
 Development install for Audacity 4.0.1 on Linux x86_64. Close Audacity first.
-Model weights and Python dependencies must already be installed. Existing
-bridge_config.json is preserved on updates; the previous extension is backed up.
+With no options, Ubuntu installs required tools and an isolated Python
+environment, then finds an existing OpenVINO AudioSR model tree. For DML,
+use --backend upstream-pytorch --device DML to prepare a DirectML environment
+and download the upstream checkpoints. Use --python for an existing environment.
+Existing bridge_config.json is preserved; the previous extension is backed up.
 OpenVINO GPU is for Intel GPUs. CUDA uses NVIDIA PyTorch; ROCM uses AMD PyTorch.
 WSL DirectML (DML) uses the Windows GPU driver through torch-directml.
 CUDA, ROCM, and DML are experimental and use the upstream AudioSR pipeline.
@@ -53,19 +57,15 @@ if [[ "$(uname -s)" != Linux || "$(uname -m)" != x86_64 ]]; then
     echo 'Linux x86_64 is required for this development installer.' >&2
     exit 2
 fi
-[[ -n "$python" ]] || { usage >&2; exit 2; }
 source_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 project="$(dirname -- "$source_dir")"
 audio_sr_source="$project/effects/audio_sr"
 data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
 runtime_dir="${runtime_dir:-$data_home/openvino-bridge-runtime}"
 extension_dir="${extension_dir:-$data_home/Audacity/Audacity4/extensions/openvino-bridge}"
-ffmpeg="${ffmpeg:-$(command -v ffmpeg || true)}"
-[[ -x "$python" ]] || { echo "Python is not executable: $python" >&2; exit 2; }
-[[ -x "$ffmpeg" ]] || { echo 'FFmpeg is missing; pass --ffmpeg.' >&2; exit 2; }
 previous_config="$extension_dir/bridge_config.json"
 if [[ -f "$previous_config" ]]; then
-    mapfile -t previous < <("$python" - "$previous_config" <<'PY'
+    mapfile -t previous < <(python3 - "$previous_config" <<'PY'
 import json
 import sys
 
@@ -89,19 +89,102 @@ case "$backend:$device" in
     openvino:CPU|openvino:GPU|openvino:GPU.[0-9]*|upstream-pytorch:CUDA|upstream-pytorch:ROCM|upstream-pytorch:DML) ;;
     *) echo "Unsupported backend/device combination: $backend / $device" >&2; exit 2 ;;
 esac
-if [[ "$backend" == openvino && -z "$models" ]]; then
-    echo 'OpenVINO requires --models.' >&2; exit 2
+if pgrep -u "$(id -u)" -f '[a]udacity4portable' >/dev/null 2>&1; then
+    echo 'Close Audacity 4 before installing the bridge extension.' >&2
+    exit 2
 fi
-if [[ "$backend" == upstream-pytorch && -z "$checkpoint" ]]; then
-    echo 'The experimental PyTorch GPU backend requires a local Basic or Speech --checkpoint.' >&2; exit 2
+if [[ "$backend" == openvino && -z "$models" ]]; then
+    for candidate in "$data_home/openvino-bridge/models" "$HOME/openvino-models" \
+                     /mnt/*/"Program Files"/Audacity/openvino-models; do
+        if [[ -f "$candidate/audiosr/basic/ddpm.xml" &&
+              -f "$candidate/audiosr/speech/ddpm.xml" ]]; then
+            models="$candidate"
+            echo "Found OpenVINO models: $models"
+            break
+        fi
+    done
+    [[ -n "$models" ]] || {
+        echo 'OpenVINO AudioSR models were not found. Pass --models /path/to/openvino-models.' >&2
+        exit 2
+    }
 fi
 if [[ -n "$models" ]]; then
     models="$(cd -- "$models" && pwd -P)"
 fi
-python="$(realpath -- "$python")"
-ffmpeg="$(realpath -- "$ffmpeg")"
 runtime_dir="$(realpath -m -- "$runtime_dir")"
 extension_dir="$(realpath -m -- "$extension_dir")"
+if ! command -v c++ >/dev/null ||
+   { [[ -z "$ffmpeg" ]] && ! command -v ffmpeg >/dev/null; } ||
+   ! python3 -m venv --help >/dev/null 2>&1; then
+    command -v apt-get >/dev/null || {
+        echo 'Install a C++17 compiler, FFmpeg, and python3-venv before running this installer.' >&2
+        exit 2
+    }
+    echo 'Installing Ubuntu build, FFmpeg, and Python venv prerequisites.'
+    if [[ "$(id -u)" == 0 ]]; then
+        apt-get update
+        apt-get install -y build-essential ffmpeg python3-venv
+    else
+        sudo apt-get update
+        sudo apt-get install -y build-essential ffmpeg python3-venv
+    fi
+fi
+ffmpeg="${ffmpeg:-$(command -v ffmpeg || true)}"
+[[ -x "$ffmpeg" ]] || { echo 'FFmpeg is missing; pass --ffmpeg.' >&2; exit 2; }
+if [[ -z "$python" ]]; then
+    venv="$runtime_dir/venv-${device,,}"
+    if [[ ! -x "$venv/bin/python" ]]; then
+        mkdir -p -- "$runtime_dir"
+        if ! python3 -m venv "$venv"; then
+            if command -v apt-get >/dev/null; then
+                echo 'Installing python3-venv to create the bridge environment.'
+                if [[ "$(id -u)" == 0 ]]; then
+                    apt-get install -y python3-venv
+                else
+                    sudo apt-get install -y python3-venv
+                fi
+                python3 -m venv --clear "$venv"
+            else
+                echo 'Python cannot create a virtual environment; install python3-venv.' >&2
+                exit 2
+            fi
+        fi
+    fi
+    python="$venv/bin/python"
+    "$python" -m pip install --upgrade pip
+    if [[ "$backend" == openvino ]]; then
+        if ! "$python" -c 'import numpy, openvino, torch, torchaudio' >/dev/null 2>&1; then
+            "$python" -m pip install 'numpy==1.26.4' openvino
+            "$python" -m pip install torch==2.4.1 torchaudio==2.4.1 \
+                --index-url https://download.pytorch.org/whl/cpu
+        fi
+    elif [[ "$device" == DML ]]; then
+        if ! "$python" -c 'import torch_directml, torchaudio, audiosr.pipeline' >/dev/null 2>&1; then
+            "$python" -m pip install 'torch-directml==0.2.5.dev240914' \
+                'torchaudio==2.4.1' 'torchvision==0.19.1'
+            "$python" -m pip install 'numpy==1.23.5' 'scipy<1.12' soundfile \
+                'librosa==0.9.2' pyyaml einops chardet tqdm 'pandas<2.1' \
+                unidecode phonemizer torchlibrosa 'transformers==4.30.2' \
+                'huggingface_hub<1' progressbar2 ftfy timm
+            "$python" -m pip install --no-deps 'audiosr==0.0.7'
+        fi
+    else
+        echo 'Use --python with a prepared PyTorch CUDA or ROCm environment.' >&2
+        exit 2
+    fi
+fi
+[[ -x "$python" ]] || { echo "Python is not executable: $python" >&2; exit 2; }
+python="$(realpath -- "$python")"
+ffmpeg="$(realpath -- "$ffmpeg")"
+if [[ "$backend" == upstream-pytorch && -z "$checkpoint" ]]; then
+    echo 'Downloading upstream Basic and Speech AudioSR checkpoints.'
+    export HF_HOME="$runtime_dir/model-cache"
+    checkpoint="$("$python" -c 'from huggingface_hub import hf_hub_download; print(hf_hub_download("haoheliu/audiosr_basic", "pytorch_model.bin"))')"
+fi
+if [[ "$backend" == upstream-pytorch && -z "$speech_checkpoint" ]]; then
+    export HF_HOME="$runtime_dir/model-cache"
+    speech_checkpoint="$("$python" -c 'from huggingface_hub import hf_hub_download; print(hf_hub_download("haoheliu/audiosr_speech", "pytorch_model.bin"))')"
+fi
 if [[ "$backend" == openvino ]]; then
 for name in vae_feature_extract post_quant_conv audiosr_decoder vocoder; do
     for suffix in xml bin; do
@@ -146,8 +229,8 @@ else
         speech_checkpoint="$(realpath -- "$speech_checkpoint")"
         [[ -f "$speech_checkpoint" ]] || { echo "Missing Speech checkpoint: $speech_checkpoint" >&2; exit 2; }
     fi
-    "$python" -c 'import audiosr, numpy, soundfile, scipy, torch, torchaudio' || {
-        echo 'PyTorch GPU needs audiosr, numpy, soundfile, scipy, torch and torchaudio.' >&2
+    "$python" -c 'import audiosr.pipeline, numpy, soundfile, scipy, torch, torchaudio' || {
+        echo 'PyTorch GPU needs audiosr and its compatible audio dependencies.' >&2
         exit 2
     }
     PYTHONPATH="$audio_sr_source${PYTHONPATH:+:$PYTHONPATH}" "$python" - "$device" <<'PY'
@@ -250,3 +333,4 @@ stage=''
 echo "Installed: $extension_dir"
 echo "Jobs: $job_root"
 echo 'Restart Audacity 4. Test a short Basic or Speech selection first.'
+
