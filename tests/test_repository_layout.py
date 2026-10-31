@@ -1,12 +1,18 @@
 """Keep portable source separate from local fixtures and machine paths."""
 
 from pathlib import Path
+import re
 import subprocess
 import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
 TEXT_SUFFIXES = {".py", ".js", ".ps1", ".sh", ".md", ".json", ".yml", ".yaml"}
+WORKSTATION_PATHS = re.compile(
+    r"(?i)(?:[a-z]:[\\/](?:Users[\\/][^\\/\s'\"]+|OpenVINO-Bridge|Program Files)"
+    r"|/mnt/[a-z]/Users/[^/\s'\"]+|/home/" r"nshid(?:/|\b)"
+    r"|DESKTOP-[A-Z0-9]{8,}|job-\d{4,}-\d{4,})"
+)
 
 
 class RepositoryLayoutTests(unittest.TestCase):
@@ -30,10 +36,7 @@ class RepositoryLayoutTests(unittest.TestCase):
                 continue
             content = path.read_text(encoding="utf-8-sig")
             with self.subTest(path=relative):
-                self.assertNotIn("H" + ":", content)
-                self.assertNotIn("J" + ":", content)
-                self.assertNotIn("C:" + "\\Users\\" + "nshid", content)
-                self.assertNotIn("C:" + "/Users/" + "nshid", content)
+                self.assertIsNone(WORKSTATION_PATHS.search(content))
 
 
 if __name__ == "__main__":
