@@ -1,0 +1,36 @@
+__pycache__/
+*.pyc
+python-3.12.10-amd64.exe
+smoke_*.wav
+
+# Local installations, generated artifacts, and third-party source checkout.
+intel-openvino-plugins/
+hp-codecx-upstream/
+packages/
+release/
+trial-output/
+work/
+audacity4-native/build/
+*.log
+*.log.err
+*.wav
+*.flac
+*.mp3
+*.npz
+*.npy
+*.onnx
+*.onnx.data
+*.bin
+*.dll
+*.exe
+*.pdb
+*.zip
+*.7z
+*.raw
+
+# Installation-specific settings and private audio.
+bridge_config.json
+**/bridge_config.json
+bridge_config.example.json
+*.aud3
+*.aup3

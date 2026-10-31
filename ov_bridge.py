@@ -1,0 +1,656 @@
+"""External AudioSR command bridge, not yet an Audacity 4 plug-in.
+
+An Audacity 4 integration can invoke this CLI without Audacity 3 binary modules.
+The Basic AudioSR pipeline uses OpenVINO for diffusion and optionally a separate
+PyTorch environment for the original HiFi-GAN vocoder.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ctypes
+import json
+import os
+from pathlib import Path
+import queue
+import re
+import subprocess
+import sys
+import threading
+import time
+
+from awake_clock import seconds as awake_seconds
+from audio_sr_eta_history import HISTORY_NAME, record_success
+from job_expiry import job_lock, plugin_job_root, prune_expired_jobs
+
+
+def _wall_seconds() -> float:
+    """Sleep-inclusive clock, only for reporting a wake event."""
+    return time.monotonic()
+
+
+def _physical_core_count() -> int | None:
+    """Count Windows processor-core records, not SMT/logical processors."""
+    if os.name != "nt":
+        return None
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        query = kernel32.GetLogicalProcessorInformationEx
+        query.argtypes = [ctypes.c_int, ctypes.c_void_p,
+                          ctypes.POINTER(ctypes.c_uint32)]
+        query.restype = ctypes.c_int
+        length = ctypes.c_uint32()
+        query(0, None, ctypes.byref(length))  # RelationProcessorCore; size query.
+        if not 8 <= length.value <= 16 * 1024 * 1024:
+            return None
+        buffer = ctypes.create_string_buffer(length.value)
+        if not query(0, ctypes.cast(buffer, ctypes.c_void_p), ctypes.byref(length)):
+            return None
+        records = memoryview(buffer).cast("B")
+        offset = 0
+        cores = 0
+        while offset + 8 <= length.value:
+            relationship = int.from_bytes(records[offset:offset + 4], "little")
+            size = int.from_bytes(records[offset + 4:offset + 8], "little")
+            if size < 8 or offset + size > length.value:
+                return None
+            cores += relationship == 0
+            offset += size
+        return cores if offset == length.value and cores else None
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def _cap_cpu_threads(requested: int, physical_cores: int | None) -> int:
+    # One-core machines still need one inference thread; no whole core can be
+    # reserved there. The native extension separately applies its RAM cap.
+    return min(requested, max(1, physical_cores - 1)) if physical_cores else requested
+
+
+def load_config(path: Path) -> dict:
+    with path.open("r", encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def _python_status(path: Path) -> dict:
+    status = {"path": str(path), "exists": path.is_file(),
+              "base_python_exists": True, "runnable": False}
+    venv_config = path.parent.parent / "pyvenv.cfg"
+    if venv_config.is_file():
+        for line in venv_config.read_text(encoding="utf-8").splitlines():
+            if line.lower().startswith("home = "):
+                home = Path(line.split("=", 1)[1].strip())
+                status["base_python_exists"] = (home / "python.exe").is_file()
+                status["base_python"] = str(home / "python.exe")
+                break
+    if status["exists"]:
+        try:
+            check = subprocess.run([str(path), "--version"], capture_output=True,
+                                   text=True, timeout=10, check=False)
+            status["runnable"] = check.returncode == 0
+            status["version_result"] = (check.stdout or check.stderr).strip()
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            status["version_result"] = f"{type(exc).__name__}: {exc}"
+    return status
+
+
+def _sr_config(config: dict) -> dict:
+    sr = config.get("super_resolution", {})
+    if not sr.get("enabled", False):
+        raise ValueError("Super Resolution is disabled in the bridge config")
+    if sr.get("backend") not in ("openvino", "pytorch"):
+        raise ValueError("super_resolution.backend must be openvino or pytorch")
+    return sr
+
+
+def diagnostics(config: dict) -> int:
+    from openvino_effect_assets import inventory
+
+    sr = _sr_config(config)
+    model_root = Path(config["model_root"]) / "audiosr"
+    ffmpeg_bin = Path(config.get("ffmpeg_bin", ""))
+    openvino_python = Path(sr["openvino_python"])
+    report = {
+        "model_root": str(model_root),
+        "basic_model_exists": (model_root / "basic/ddpm.xml").is_file(),
+        "ffmpeg_bin": str(ffmpeg_bin),
+        "ffmpeg_exists": (ffmpeg_bin / "ffmpeg.exe").is_file(),
+        "vocoder_backend": sr["backend"],
+        "openvino_python": _python_status(openvino_python),
+        "pytorch_python": _python_status(Path(sr["pytorch_python"]))
+        if sr["backend"] == "pytorch" else None,
+        "pytorch_checkpoint_exists": Path(sr["pytorch_checkpoint"]).is_file()
+        if sr["backend"] == "pytorch" else None,
+        "device": sr.get("device", "CPU"),
+        "implemented_operations": ["super_resolution"],
+        "other_effect_assets": inventory(Path(config["model_root"])),
+    }
+    print(json.dumps(report, indent=2))
+    return 0
+
+
+def _run_monitored(command: list[str], timeout_seconds: float | None = None,
+                   heartbeat_seconds: float = 15.0,
+                   environment: dict[str, str] | None = None,
+                   stall_seconds: float = 900.0,
+                   chunk_timeout_seconds: float = 7200.0) -> int:
+    """Stream progress, bounding each model chunk and output inactivity."""
+    if (timeout_seconds is not None and timeout_seconds <= 0) \
+            or stall_seconds <= 0 or chunk_timeout_seconds <= 0:
+        raise ValueError("configured timeouts must be positive")
+    process = subprocess.Popen(command, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True,
+                               encoding="utf-8", errors="replace", bufsize=1,
+                               env=environment)
+    lines: queue.Queue[str] = queue.Queue()
+
+    def read_output() -> None:
+        assert process.stdout is not None
+        for line in process.stdout:
+            lines.put(line)
+
+    reader = threading.Thread(target=read_output, daemon=True)
+    reader.start()
+    started = awake_seconds()
+    last_output = started
+    chunk_started: float | None = None
+    chunk_deadline: float | None = None
+    chunk_budget = chunk_timeout_seconds
+    last_vocoder_heartbeat: float | None = None
+    chunk_label = ""
+    next_heartbeat = started + heartbeat_seconds
+    previous_awake = started
+    previous_wall = _wall_seconds()
+
+    def stop_tree() -> bool:
+        if process.poll() is not None:
+            return True
+        if os.name == "nt":
+            try:
+                result = subprocess.run(
+                    ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                    capture_output=True, timeout=10, check=False,
+                )
+                if result.returncode and process.poll() is None:
+                    process.kill()
+            except (OSError, subprocess.TimeoutExpired):
+                process.kill()
+        else:
+            process.kill()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            print("bridge=child-stop-pending", flush=True)
+        return process.poll() is not None
+
+    try:
+        while True:
+            now = awake_seconds()
+            wall_now = _wall_seconds()
+            suspended = (wall_now - previous_wall) - (now - previous_awake)
+            if suspended >= max(30.0, 2 * heartbeat_seconds):
+                print(f"bridge=resume-detected suspended_seconds={suspended:.0f} "
+                      "action=continue-from-live-worker", flush=True)
+            previous_awake, previous_wall = now, wall_now
+            if timeout_seconds is not None and now - started >= timeout_seconds:
+                print(f"bridge=overall-timeout elapsed_seconds={now - started:.0f}",
+                      flush=True)
+                return 124 if stop_tree() else 127
+            try:
+                line = lines.get(timeout=min(1.0, next_heartbeat - now
+                                             if next_heartbeat > now else 0.1))
+                print(line, end="", flush=True)
+                if line.strip():
+                    last_output = awake_seconds()
+                if ("hybrid-vocoder heartbeat" in line
+                        or "stage=vocoder-tile-retry" in line
+                        or "stage=hybrid-vocoder-worker-start" in line
+                        or "stage=vocoder-memory-backoff" in line):
+                    last_vocoder_heartbeat = awake_seconds()
+                chunk_event = re.match(
+                    r"channel=(\d+/\d+) chunk=(\d+/\d+) status=(starting|resumed|checkpointed)\b",
+                    line,
+                )
+                if chunk_event:
+                    if chunk_event.group(3) == "starting":
+                        chunk_started = awake_seconds()
+                        chunk_budget = chunk_timeout_seconds
+                        chunk_deadline = chunk_started + chunk_budget
+                        last_vocoder_heartbeat = None
+                        chunk_label = (f"channel={chunk_event.group(1)} "
+                                       f"chunk={chunk_event.group(2)}")
+                    else:
+                        chunk_started = None
+                        chunk_deadline = None
+                        last_vocoder_heartbeat = None
+                        chunk_label = ""
+            except queue.Empty:
+                pass
+            if awake_seconds() >= next_heartbeat:
+                print(f"bridge=heartbeat elapsed_seconds={awake_seconds() - started:.0f}",
+                      flush=True)
+                next_heartbeat = awake_seconds() + heartbeat_seconds
+            if process.poll() is not None:
+                reader.join(timeout=2)
+                while not lines.empty():
+                    print(lines.get_nowait(), end="", flush=True)
+                return process.returncode
+            if awake_seconds() - last_output >= stall_seconds:
+                print(f"bridge=stall-timeout idle_seconds={awake_seconds() - last_output:.0f}",
+                      flush=True)
+                return 125 if stop_tree() else 127
+            if chunk_deadline is not None and awake_seconds() >= chunk_deadline:
+                # A live tiled-vocoder worker may need more time than the
+                # original per-chunk budget. Grow that budget while its own
+                # memory-guarded supervisor is still reporting activity.
+                if (last_vocoder_heartbeat is not None
+                        and awake_seconds() - last_vocoder_heartbeat < max(120, 2 * heartbeat_seconds)):
+                    chunk_budget *= 2
+                    chunk_deadline = awake_seconds() + chunk_budget
+                    print(f"bridge=chunk-deadline-extended {chunk_label} "
+                          f"next_budget_seconds={chunk_budget:.0f}", flush=True)
+                else:
+                    print(f"bridge=chunk-timeout {chunk_label} "
+                          f"elapsed_seconds={awake_seconds() - chunk_started:.0f}", flush=True)
+                    return 126 if stop_tree() else 127
+    except KeyboardInterrupt:
+        print("bridge=interrupted stopping-child-tree", flush=True)
+        stop_tree()
+        return 130
+    finally:
+        if process.poll() is not None:
+            reader.join(timeout=2)
+            if process.stdout is not None and not reader.is_alive():
+                process.stdout.close()
+
+
+def _run_with_recovery(command: list[str], output: Path, environment: dict[str, str],
+                       timeout_seconds: float | None,
+                       chunk_timeout_seconds: float) -> int:
+    """Restart only watchdog-stopped workers; reuse their saved DDIM/chunk state."""
+    restarts = 0
+    checkpoint_manifest = output.with_name(output.name + ".audiosr-work") / "run.json"
+    while True:
+        multiplier = 2 ** min(restarts, 12)
+        result = _run_monitored(
+            command, timeout_seconds, environment=environment,
+            stall_seconds=900.0 * multiplier,
+            chunk_timeout_seconds=chunk_timeout_seconds * multiplier,
+        )
+        if result not in (125, 126) or timeout_seconds is not None:
+            return result
+        if output.is_file():
+            # Never run over a completed result, even if the worker exited oddly.
+            return result
+        restarts += 1
+        if checkpoint_manifest.is_file() and "--resume" not in command:
+            command = command + ["--resume"]
+        delay = min(5 * 2 ** min(restarts - 1, 6), 300)
+        print(f"bridge=auto-retry reason={'stall' if result == 125 else 'chunk-timeout'} "
+              f"attempt={restarts + 1} checkpoint={int(checkpoint_manifest.is_file())} "
+              f"next_stall_seconds={900 * (2 ** min(restarts, 12)):.0f} "
+              f"next_chunk_seconds={chunk_timeout_seconds * (2 ** min(restarts, 12)):.0f} "
+              f"backoff_seconds={delay}", flush=True)
+        time.sleep(delay)
+
+
+def super_resolve(config: dict, source: Path, output: Path, resume: bool,
+                  dry_run: bool, steps_override: int | None = None,
+                  threads_override: int | None = None,
+                  timeout_seconds: float | None = None,
+                  chunk_timeout_seconds: float = 7200,
+                  precision_override: str | None = None,
+                  experimental_silence_bypass: bool = False,
+                  model: str = "basic", output_rms_override: str | None = None,
+                  seed_override: int | None = None,
+                  guidance_override: float | None = None) -> int:
+    sr = dict(_sr_config(config))
+    if model not in ("basic", "speech"):
+        raise ValueError("Unknown Super Resolution model")
+    if model == "speech":
+        # The installed DirectML DDPM graphs contain Basic weights. Use the
+        # installed Speech OpenVINO graph on CPU until a Speech GPU graph passes
+        # its own parity and memory tests.
+        sr.update({"ddpm_directml_experimental": False,
+                   "conditioner_directml_experimental": False,
+                   "gpu_vae_experimental": False,
+                   "vocoder_directml_primary": False,
+                   "vocoder_parallel_directml": False,
+                   "gpu_overlap_experimental": False,
+                   "short_tail_256_experimental": False,
+                   "gpu_stage_reuse_experimental": False,
+                   "grouped_gpu_tail_experimental": False,
+                   "window_seconds": "10.24"})
+    if precision_override is not None:
+        if model == "speech":
+            raise ValueError("Speech currently uses its OpenVINO CPU model; choose Installed default precision")
+        if precision_override not in ("fp16", "fp32"):
+            raise ValueError("AudioSR precision must be fp16 or fp32")
+        if not sr.get("ddpm_directml_experimental", False):
+            raise ValueError("Precision selection requires DirectML diffusion")
+        model_dir = sr.get(f"ddpm_{precision_override}_model_dir", "")
+        if not model_dir and sr.get("ddpm_directml_precision") == precision_override:
+            model_dir = sr.get("ddpm_directml_model_dir", "")
+        if not model_dir:
+            raise ValueError(f"The {precision_override.upper()} diffusion model is not registered")
+        model_path = Path(model_dir)
+        if not (model_path / "ddpm.onnx").is_file() or not (model_path / "ddpm.onnx.data").is_file():
+            raise FileNotFoundError(f"The {precision_override.upper()} diffusion model is missing: {model_path}")
+        sr["ddpm_directml_precision"] = precision_override
+        sr["ddpm_directml_model_dir"] = str(model_path)
+    steps = steps_override if steps_override is not None else sr.get("steps", 50)
+    output_rms = output_rms_override if output_rms_override is not None else sr.get("output_rms", "intel-per-channel")
+    seed = seed_override if seed_override is not None else sr.get("seed", 42)
+    guidance = guidance_override if guidance_override is not None else sr.get("guidance", 3.5)
+    if output_rms not in ("off", "intel-per-channel"):
+        raise ValueError("output_rms must be off or intel-per-channel")
+    if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= 2147483647:
+        raise ValueError("seed must be a whole number from 0 to 2147483647")
+    if isinstance(guidance, bool) or not isinstance(guidance, (int, float)) or not 1 <= guidance <= 10:
+        raise ValueError("guidance must be between 1 and 10")
+    requested_threads = threads_override if threads_override is not None else sr.get("threads", 2)
+    physical_cores = _physical_core_count()
+    threads = _cap_cpu_threads(requested_threads, physical_cores)
+    if not 1 <= steps <= 100:
+        raise ValueError("steps must be 1..100")
+    if threads < 1 or (timeout_seconds is not None and timeout_seconds <= 0) \
+            or chunk_timeout_seconds <= 0:
+        raise ValueError("threads and configured timeouts must be positive")
+    retention_days = sr.get("job_retention_days", 30)
+    if (isinstance(retention_days, bool) or not isinstance(retention_days, int)
+            or (retention_days != 0 and not 7 <= retention_days <= 365)):
+        raise ValueError("super_resolution.job_retention_days must be 0 or 7..365")
+    configured_job_root = sr.get("job_root")
+    if configured_job_root is not None and (
+            not isinstance(configured_job_root, str)
+            or not Path(configured_job_root).is_absolute()):
+        raise ValueError("super_resolution.job_root must be an absolute directory path")
+    if not source.is_file():
+        raise FileNotFoundError(source)
+    model_root = Path(config["model_root"]) / "audiosr"
+    if not (model_root / model / "ddpm.xml").is_file():
+        raise FileNotFoundError(model_root / model / "ddpm.xml")
+    ffmpeg_bin = Path(config.get("ffmpeg_bin", ""))
+    if not (ffmpeg_bin / "ffmpeg.exe").is_file():
+        raise FileNotFoundError(ffmpeg_bin / "ffmpeg.exe")
+    openvino_python = Path(sr["openvino_python"])
+    status = _python_status(openvino_python)
+    command = [
+        str(openvino_python), str(Path(__file__).with_name("audio_sr_runner.py")),
+        str(source), str(output), "--models", str(model_root),
+        "--model-variant", model,
+        "--device", sr.get("device", "CPU"),
+        "--threads", str(threads),
+        "--steps", str(steps),
+        "--guidance", str(guidance),
+        "--seed", str(seed),
+        "--output-rms", output_rms,
+        "--vocoder-backend", sr["backend"],
+        "--window-seconds", sr.get("window_seconds", "auto"),
+    ]
+    if experimental_silence_bypass:
+        command.append("--experimental-silence-bypass")
+    if sr.get("low_memory", True):
+        command.append("--low-memory")
+    diffusion_gpu_fallback_reason = None
+    conditioner_gpu_fallback_reason = None
+    if sr.get("ddpm_directml_experimental", False):
+        diffusion_python = Path(sr.get("ddpm_directml_python", ""))
+        diffusion_model_dir = Path(sr.get("ddpm_directml_model_dir", ""))
+        diffusion_precision = sr.get("ddpm_directml_precision", "fp16")
+        worker = Path(__file__).with_name("audio_sr_directml_ddim_worker.py")
+        helper = Path(__file__).with_name("audio_sr_ddpm_directml_probe.py")
+        fp32_helper = Path(__file__).with_name("audio_sr_fp32_ddpm_probe.py")
+        if not diffusion_python.is_file():
+            diffusion_gpu_fallback_reason = "missing-runtime"
+        elif diffusion_precision not in ("fp16", "fp32"):
+            diffusion_gpu_fallback_reason = "invalid-precision"
+        elif not worker.is_file() or not helper.is_file() or (diffusion_precision == "fp32" and not fp32_helper.is_file()):
+            diffusion_gpu_fallback_reason = "missing-worker"
+        elif not (diffusion_model_dir / "ddpm.onnx").is_file() or not (
+                diffusion_model_dir / "ddpm.onnx.data").is_file():
+            diffusion_gpu_fallback_reason = "missing-model"
+        else:
+            command.extend(("--experimental-ddpm-directml-python", str(diffusion_python),
+                            "--experimental-ddpm-directml-model-dir", str(diffusion_model_dir),
+                            "--experimental-ddpm-directml-precision", diffusion_precision,
+                            "--experimental-ddpm-directml-fallback-cpu", "--confirm-gpu-risk"))
+            if diffusion_precision == "fp32":
+                report = Path(sr.get("ddpm_fp32_validation_report", ""))
+                command.extend(("--experimental-ddpm-fp32-validation-report", str(report)))
+    if sr.get("conditioner_directml_experimental", False):
+        conditioner_python = Path(sr.get("conditioner_directml_python", ""))
+        conditioner_model = Path(sr.get("conditioner_directml_model", ""))
+        conditioner_worker = Path(__file__).with_name("audio_sr_directml_conditioner_worker.py")
+        if not conditioner_python.is_file():
+            conditioner_gpu_fallback_reason = "missing-runtime"
+        elif not conditioner_worker.is_file():
+            conditioner_gpu_fallback_reason = "missing-worker"
+        elif not conditioner_model.is_file():
+            conditioner_gpu_fallback_reason = "missing-model"
+        else:
+            command.extend(("--experimental-conditioner-directml-python", str(conditioner_python),
+                            "--experimental-conditioner-directml-model", str(conditioner_model)))
+            if "--confirm-gpu-risk" not in command:
+                command.append("--confirm-gpu-risk")
+    gpu_fallback_reason = None
+    gpu_vae_fallback_reason = None
+    if sr["backend"] == "pytorch":
+        pytorch_python = Path(sr["pytorch_python"])
+        checkpoint = Path(sr["pytorch_checkpoint"])
+        if not pytorch_python.is_file() or not checkpoint.is_file():
+            raise FileNotFoundError("PyTorch interpreter or AudioSR checkpoint is missing")
+        command.extend(("--vocoder-python", str(pytorch_python),
+                        "--vocoder-checkpoint", str(checkpoint),
+                        "--vocoder-tile-frames", str(sr.get("vocoder_tile_frames", 0)),
+                        "--vocoder-timeout-seconds", str(sr.get("vocoder_timeout_seconds", 1200)),
+                        "--vocoder-min-free-gib", str(sr.get("vocoder_min_free_gib", 4)),
+                        "--vocoder-min-running-free-gib",
+                        str(sr.get("vocoder_min_running_free_gib", 1.5))))
+        gpu_primary = sr.get("vocoder_directml_primary",
+                             sr.get("vocoder_parallel_directml", False))
+        if gpu_primary:
+            gpu_python = Path(sr.get("directml_python", ""))
+            generator_source = Path(sr.get("directml_generator_source", ""))
+            if sr.get("vocoder_tile_frames", 0) != 128:
+                gpu_fallback_reason = "tile-size"
+            elif not gpu_python.is_file() or not generator_source.is_file():
+                gpu_fallback_reason = "missing-runtime-or-generator"
+            else:
+                command.extend(("--vocoder-gpu-python", str(gpu_python),
+                                "--vocoder-gpu-generator-source", str(generator_source)))
+                if sr.get("vocoder_parallel_cpu_gpu", False):
+                    command.append("--vocoder-parallel-cpu-gpu")
+        if sr.get("gpu_vae_experimental", False):
+            gpu_vae_python = Path(sr.get("directml_python", ""))
+            gpu_vae_worker = Path(__file__).with_name("audio_sr_gpu_vae_trial.py")
+            gpu_vae_module = Path(__file__).with_name("audio_sr_gpu_vae.py")
+            audiosr_package = pytorch_python.parent.parent / "Lib" / "site-packages" / "audiosr"
+            if not gpu_vae_python.is_file() or not gpu_vae_worker.is_file() \
+                    or not gpu_vae_module.is_file() or not audiosr_package.is_dir():
+                gpu_vae_fallback_reason = "missing-runtime-worker-or-package"
+            else:
+                command.extend(("--experimental-gpu-vae-python", str(gpu_vae_python)))
+                if "--confirm-gpu-risk" not in command:
+                    command.append("--confirm-gpu-risk")
+    if sr.get("gpu_overlap_experimental", False):
+        if ("--experimental-ddpm-directml-python" in command
+                and "--vocoder-gpu-python" in command):
+            command.append("--experimental-gpu-overlap")
+            if sr.get("gpu_mel_helper_experimental", False):
+                command.append("--experimental-gpu-mel-helper")
+        else:
+            print("bridge=gpu-overlap-unavailable reason=requires-both-gpu-backends",
+                  flush=True)
+    if sr.get("short_tail_256_experimental", False):
+        if (sr.get("ddpm_directml_precision") == "fp32"
+                and all(option in command for option in (
+                    "--experimental-ddpm-directml-python",
+                    "--experimental-conditioner-directml-python",
+                    "--experimental-gpu-vae-python",
+                    "--vocoder-gpu-python"))
+                and int(sr.get("vocoder_tile_frames", 0)) == 128):
+            command.append("--experimental-short-tail")
+            tail_frames = int(sr.get("short_tail_frames", 256))
+            if tail_frames not in (128, 256):
+                raise ValueError("short_tail_frames must be 128 or 256")
+            command.extend(("--experimental-short-tail-frames", str(tail_frames)))
+        else:
+            if not dry_run:
+                print("bridge=short-tail-unavailable reason=missing-fp32-gpu-stage "
+                      "fallback=normal-window", flush=True)
+    if sr.get("gpu_stage_reuse_experimental", False):
+        batch_worker = Path(__file__).with_name("audio_sr_gpu_stage_batch_worker.py")
+        if (sr.get("ddpm_directml_precision") == "fp32" and batch_worker.is_file()
+                and "--experimental-ddpm-directml-python" in command
+                and "--experimental-conditioner-directml-python" in command):
+            command.append("--experimental-gpu-stage-reuse")
+            stage_windows = int(sr.get("gpu_stage_reuse_max_windows", 4))
+            if stage_windows not in (4, 12):
+                raise ValueError("gpu_stage_reuse_max_windows must be 4 or 12")
+            if stage_windows != 4:
+                command.extend(("--experimental-gpu-stage-reuse-max-windows",
+                                str(stage_windows)))
+            if sr.get("gpu_stage_fast_experimental", False):
+                command.append("--experimental-gpu-stage-fast")
+            if sr.get("ddim_fixed_shape_experimental", False):
+                command.append("--experimental-ddim-fixed-shape")
+                if sr.get("ddim_fixed_shape_100_experimental", False):
+                    command.append("--experimental-ddim-fixed-shape-100")
+        elif not dry_run:
+            print("bridge=gpu-stage-reuse-unavailable reason=missing-fp32-stage "
+                  "fallback=normal-window", flush=True)
+    if sr.get("grouped_gpu_tail_experimental", False):
+        vae_worker = Path(__file__).with_name("audio_sr_vae_window_reuse_trial.py")
+        vocoder_worker = Path(__file__).with_name("audio_sr_vocoder_window_reuse_trial.py")
+        if ("--experimental-gpu-stage-reuse" in command
+                and "--experimental-gpu-vae-python" in command
+                and "--vocoder-gpu-python" in command
+                and vae_worker.is_file() and vocoder_worker.is_file()):
+            command.append("--experimental-grouped-gpu-tail")
+            if sr.get("grouped_short_tail_experimental", False):
+                if ("--experimental-short-tail" not in command or
+                        int(sr.get("short_tail_frames", 256)) != 128):
+                    raise ValueError("Grouped short tail requires the 1.28-second tail")
+                command.append("--experimental-grouped-short-tail")
+            group_windows = int(sr.get("grouped_gpu_tail_windows", 2))
+            if group_windows not in (2, 4, 8, 12):
+                raise ValueError("grouped_gpu_tail_windows must be 2, 4, 8, or 12")
+            command.extend(("--experimental-grouped-gpu-tail-windows", str(group_windows)))
+        elif not dry_run:
+            print("bridge=grouped-gpu-tail-unavailable reason=missing-validated-gpu-stage "
+                  "fallback=normal-per-window", flush=True)
+    if resume:
+        command.append("--resume")
+    if dry_run:
+        print(json.dumps({"command": command, "openvino_python": status,
+                          "cpu_thread_budget": {"requested": requested_threads,
+                                                "physical_cores": physical_cores,
+                                                "selected": threads},
+                          "ffmpeg_bin": str(ffmpeg_bin),
+                          "vocoder_gpu_fallback_reason": gpu_fallback_reason,
+                          "diffusion_gpu_fallback_reason": diffusion_gpu_fallback_reason,
+                          "conditioner_gpu_fallback_reason": conditioner_gpu_fallback_reason,
+                          "gpu_vae_fallback_reason": gpu_vae_fallback_reason,
+                          "ready_to_execute": status["runnable"],
+                          "overall_timeout_seconds": timeout_seconds,
+                          "chunk_timeout_seconds": chunk_timeout_seconds,
+                          "note": "No audio processing started"}, indent=2))
+        return 0
+    if not status["runnable"]:
+        raise RuntimeError(f"OpenVINO Python environment is not runnable: {status}")
+    if gpu_fallback_reason:
+        print(f"bridge=vocoder-gpu-unavailable reason={gpu_fallback_reason} "
+              "fallback=cpu", flush=True)
+    if gpu_vae_fallback_reason:
+        print(f"bridge=gpu-vae-unavailable reason={gpu_vae_fallback_reason} "
+              "fallback=openvino-cpu", flush=True)
+    if diffusion_gpu_fallback_reason:
+        print(f"bridge=ddpm-gpu-unavailable reason={diffusion_gpu_fallback_reason} "
+              "fallback=cpu", flush=True)
+    elif sr.get("ddpm_directml_experimental", False):
+        print(f"bridge=ddpm-gpu-experimental-enabled model={diffusion_model_dir} "
+              f"worker={diffusion_python} precision={diffusion_precision} failure_fallback=cpu", flush=True)
+    if conditioner_gpu_fallback_reason:
+        print(f"bridge=conditioner-gpu-unavailable reason={conditioner_gpu_fallback_reason} "
+              "fallback=openvino-cpu", flush=True)
+    elif sr.get("conditioner_directml_experimental", False):
+        print(f"bridge=conditioner-gpu-experimental-enabled model={conditioner_model} "
+              "fallback=onnx-cpu-then-openvino-cpu", flush=True)
+    print(f"bridge=cpu-thread-budget requested={requested_threads} "
+          f"physical_cores={physical_cores} selected={threads}", flush=True)
+    print(f"bridge=super-resolve backend={sr['backend']} input={source} output={output}", flush=True)
+    environment = os.environ.copy()
+    environment["PATH"] = str(ffmpeg_bin) + os.pathsep + environment.get("PATH", "")
+    root = plugin_job_root(output, configured_job_root)
+    if root is None:
+        return _run_with_recovery(command, output, environment, timeout_seconds,
+                                  chunk_timeout_seconds)
+    with job_lock(output.parent) as acquired:
+        if not acquired:
+            raise RuntimeError("This AudioSR job is already running in another process")
+        if retention_days:
+            prune_expired_jobs(root, retention_days, keep=output.parent)
+        began = awake_seconds()
+        result = _run_with_recovery(command, output, environment, timeout_seconds,
+                                    chunk_timeout_seconds)
+        if result == 0 and output.is_file() and not resume:
+            try:
+                row = record_success(Path(__file__).with_name(HISTORY_NAME),
+                                     output.with_name(output.name + ".audiosr-work"),
+                                     awake_seconds() - began,
+                                     int(sr.get("grouped_gpu_tail_windows", 0))
+                                     if sr.get("grouped_gpu_tail_experimental", False) else 0,
+                                     physical_cores)
+                print(f"bridge=eta-history-recorded seconds={row['elapsed_seconds']} "
+                      f"windows={row['windows']} precision={row['precision']}", flush=True)
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                print(f"bridge=eta-history-skipped reason={type(exc).__name__}: {exc}",
+                      flush=True)
+        return result
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Audacity OpenVINO bridge")
+    parser.add_argument("--config", type=Path, required=True)
+    parser.add_argument("command", choices=["diagnostics", "separate", "denoise", "transcribe", "super-resolve"])
+    parser.add_argument("--input", type=Path)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--steps", type=int, help="Override DDIM steps for this run")
+    parser.add_argument("--precision", choices=("fp16", "fp32"),
+                        help="Use a registered DirectML diffusion model for this job")
+    parser.add_argument("--model", choices=("basic", "speech"), default="basic")
+    parser.add_argument("--output-rms", choices=("off", "intel-per-channel"),
+                        help="Match source RMS per channel and window, as in Intel AudioSR")
+    parser.add_argument("--seed", type=int, help="Override AudioSR random seed")
+    parser.add_argument("--guidance", type=float, help="Override diffusion guidance scale (1–10)")
+    parser.add_argument("--experimental-silence-bypass", action="store_true",
+                        help="Opt-in source bypass for exact-zero windows and a quiet final window")
+    parser.add_argument("--threads", type=int, help="Override worker thread count")
+    parser.add_argument("--overall-timeout-seconds", type=float,
+                        help="Optional whole-job deadline for bounded CLI tests (off by default)")
+    parser.add_argument("--chunk-timeout-seconds", type=float, default=7200,
+                        help="Maximum time for each 10.24-second model chunk")
+    args = parser.parse_args()
+    config = load_config(args.config)
+
+    if args.command == "diagnostics":
+        return diagnostics(config)
+    if args.command == "super-resolve":
+        if not args.input or not args.output:
+            parser.error("super-resolve requires --input and --output")
+        return super_resolve(config, args.input, args.output, args.resume,
+                             args.dry_run, args.steps, args.threads,
+                             args.overall_timeout_seconds, args.chunk_timeout_seconds,
+                             args.precision, args.experimental_silence_bypass, args.model,
+                             args.output_rms, args.seed, args.guidance)
+
+    raise NotImplementedError(
+        f"{args.command} backend is staged next; the command contract is reserved."
+    )
+
+
+if __name__ == "__main__":
+    sys.exit(main())
