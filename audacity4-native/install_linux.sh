@@ -224,20 +224,20 @@ config = json.loads(path.read_text(encoding='utf-8'))
 sr = config.setdefault('super_resolution', {})
 sr.update(backend=backend, device=device, openvino_python=python,
           pytorch_python=python, require_gpu=(device != 'CPU'),
-          job_root=jobs, job_retention_days=30, enabled=True)
+          job_root=jobs, job_retention_days=30, enabled=True,
+          window_seconds='10.24', low_memory=True)
 if checkpoint:
     sr['pytorch_checkpoint'] = checkpoint
 if speech_checkpoint:
     sr['pytorch_speech_checkpoint'] = speech_checkpoint
 config['model_root'] = models
 config['ffmpeg_bin'] = str(Path(ffmpeg).parent)
-if backend == 'upstream-pytorch':
-    sr.update(window_seconds='10.24', low_memory=True)
-    for key in ('ddpm_directml_experimental', 'conditioner_directml_experimental',
-                'gpu_vae_experimental', 'gpu_overlap_experimental',
-                'grouped_gpu_tail_experimental', 'gpu_stage_reuse_experimental',
-                'vocoder_directml_primary'):
-        sr[key] = False
+for key in ('ddpm_directml_experimental', 'conditioner_directml_experimental',
+            'gpu_vae_experimental', 'gpu_overlap_experimental',
+            'grouped_gpu_tail_experimental', 'grouped_short_tail_experimental',
+            'gpu_stage_reuse_experimental', 'short_tail_256_experimental',
+            'vocoder_directml_primary', 'vocoder_parallel_cpu_gpu'):
+    sr[key] = False
 path.write_text(json.dumps(config, indent=2) + '\n', encoding='utf-8')
 PY
 "$python" "$source_dir/../tests/test_native.py" "$stage/platform/linux/x86_64/openvino_bridge_native.so"
