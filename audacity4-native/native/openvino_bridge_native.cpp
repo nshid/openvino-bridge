@@ -473,7 +473,8 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
         std::ifstream failureLog(log, std::ios::binary | std::ios::ate);
         if (failureLog) {
             const auto end = failureLog.tellg();
-            failureLog.seekg(end > 8192 ? end - std::streamoff(8192) : std::streamoff(0));
+            if (end > 8192) failureLog.seekg(end - std::streamoff(8192));
+            else failureLog.seekg(0);
             const std::string tail(std::istreambuf_iterator<char>{failureLog}, {});
             if (tail.find("Hybrid vocoder worker exited with code 124") != std::string::npos)
                 return error(result, "AudioSR vocoder tile timed out; completed tiles were saved. "
@@ -598,7 +599,7 @@ extern "C" EXT_EXPORT int32_t extension_dispatch_v0(
         if (name == "writer_write") {
             if (count < 2 || args[0].type != EXT_VALUE_OBJECT) return error(result, "Invalid writer handle");
             auto* writer = static_cast<Writer*>(args[0].as_object);
-            if (!writer || count != writer->channels + 1) return error(result, "Channel count mismatch");
+            if (!writer || count != static_cast<uint32_t>(writer->channels) + 1) return error(result, "Channel count mismatch");
             auto bytes = args[1].as_buffer.size;
             if (args[1].type != EXT_VALUE_BUFFER || bytes % 4) return error(result, "Invalid audio buffer");
             for (unsigned c = 1; c < count; ++c)
@@ -644,7 +645,7 @@ extern "C" EXT_EXPORT int32_t extension_dispatch_v0(
         if (name == "reader_read") {
             if (count < 2 || args[0].type != EXT_VALUE_OBJECT) return error(result, "Invalid reader handle");
             auto* reader = static_cast<Reader*>(args[0].as_object);
-            if (!reader || count != reader->channels + 1) return error(result, "Channel count mismatch");
+            if (!reader || count != static_cast<uint32_t>(reader->channels) + 1) return error(result, "Channel count mismatch");
             if (args[1].type != EXT_VALUE_BUFFER || args[1].as_buffer.size % 4) return error(result, "Invalid output buffer");
             uint64_t want = args[1].as_buffer.size / 4;
             for (unsigned c = 1; c < count; ++c)
