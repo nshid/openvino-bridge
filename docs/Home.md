@@ -4,8 +4,8 @@ This page is the source for a future GitHub wiki home page. Until a private wiki
 is available, these versioned files are the usage documentation.
 
 - [Usage overview](Usage.md)
-- [Effect porting status](../EFFECT_PORTING.md)
-- [Release and installer plan](../PACKAGING.md)
+- [Effect porting status](effects.md)
+- [Release and installer plan](packaging.md)
 - [Contributing and pull requests](../CONTRIBUTING.md)
 
 The bridge currently provides Super Resolution with the AudioSR Basic and Speech

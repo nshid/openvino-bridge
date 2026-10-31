@@ -1,46 +1,28 @@
-# OpenVINO Bridge for Audacity 4 (local development)
+# OpenVINO Bridge for Audacity 4
 
-An independent Audacity 4 bridge for OpenVINO audio effects. This is a development
-repository; there is no supported installer or release asset yet. Intel's Audacity 3
-plugin packages do not install this Audacity 4 extension.
+An independent project bringing OpenVINO audio effects to Audacity 4. This
+private repository is in development; [Releases](https://github.com/nshid/openvino-bridge/releases)
+will contain installers after clean-machine testing.
 
-## Official projects and downloads
+| Effect | Status |
+| --- | --- |
+| Super Resolution (AudioSR Basic and Speech) | Audacity 4 adapter available |
+| Noise suppression (DenseUNet) | Standalone pilot; adapter pending |
+| Music separation (HTDemucs) | Planned |
+| Whisper transcription | Planned |
+| Music generation | Planned |
 
-- [Audacity 4 for Windows](https://www.audacityteam.org/download/windows/) — the
-  official page offers the x86_64 MSI installer and x86_64 portable archive.
-  The current bridge has only been exercised on the development machine; the
-  portable archive has not yet been validated with this extension.
-- [Audacity downloads for other platforms](https://www.audacityteam.org/download/).
-- [Intel's OpenVINO AI plugins for Audacity](https://github.com/intel/openvino-plugins-ai-audacity)
-  and [their releases](https://github.com/intel/openvino-plugins-ai-audacity/releases)
-  — upstream reference; the published packages target Audacity 3.
-- [Official OpenVINO installation guide](https://docs.openvino.ai/2026/get-started/install-openvino.html)
-  and [OpenVINO source](https://github.com/openvinotoolkit/openvino).
-- [Original AudioSR project](https://github.com/haoheliu/versatile_audio_super_resolution)
-  — the model and algorithm upstream of Intel's AudioSR port.
+`audacity4-native/` contains the Audacity extension, `effects/` contains model
+workers by effect, `tests/` contains automated checks, and `docs/` contains
+setup and development guidance. Isolated trials live in `experiments/`.
+Workstation-specific scripts and job data are excluded from Git.
 
-## This bridge
+See [usage](docs/Usage.md), [Linux development setup](docs/linux.md),
+[effect status](docs/effects.md), and [contributing](CONTRIBUTING.md).
+The Windows installer and both platform release packages remain planned.
 
-- [Effect status and porting plan](EFFECT_PORTING.md)
-- [Packaging and Windows/Linux release plan](PACKAGING.md)
-- [Linux x86_64 development build and test guide](LINUX.md)
-- [Usage overview](docs/Usage.md) and [current development details](audacity4-native/README.md)
-- [Contributing](CONTRIBUTING.md) — issues and pull requests are welcome.
-- [Releases](https://github.com/nshid/openvino-bridge/releases) — installer assets
-  will appear here after validation; none are published yet.
-- [Wiki](https://github.com/nshid/openvino-bridge/wiki) — planned if the
-  repository's GitHub plan supports a private wiki. The same guidance will
-  remain in [versioned documentation](docs/Home.md).
-
-The current native extension registers **OpenVINO Super Resolution** with Basic
-and Speech AudioSR choices. On Windows, Basic has FP32/FP16 selection, optional
-DirectML stages, CPU fallbacks, and bounded model reuse. The Linux development
-port uses the OpenVINO CPU models with the installed default precision. Noise suppression, music
-separation, Whisper transcription, and music generation are planned and are
-not yet registered in Audacity 4. The former HP-codecX Music pilot remains an
-offline experiment after audible artifacts in a full-band music test.
-
-For a CLI development starting point, copy
-[bridge_config.template.json](bridge_config.template.json) to a local
-`bridge_config.json` and replace the placeholder paths. The local updater and
-existing workstation configuration are not general-purpose installers.
+Official sources: [Audacity downloads](https://www.audacityteam.org/download/)
+(including Windows installer and portable builds),
+[Intel's OpenVINO Audacity plugin](https://github.com/intel/openvino-plugins-ai-audacity),
+[OpenVINO](https://github.com/openvinotoolkit/openvino), and
+[AudioSR](https://github.com/haoheliu/versatile_audio_super_resolution).
