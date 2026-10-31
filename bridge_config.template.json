@@ -1,0 +1,17 @@
+{
+  "model_root": "C:/path/to/openvino-models",
+  "ffmpeg_bin": "C:/path/to/ffmpeg/bin",
+  "super_resolution": {
+    "enabled": true,
+    "backend": "pytorch",
+    "device": "CPU",
+    "openvino_python": "C:/path/to/openvino-venv/Scripts/python.exe",
+    "pytorch_python": "C:/path/to/audiosr-venv/Scripts/python.exe",
+    "pytorch_checkpoint": "C:/path/to/audiosr-checkpoint/pytorch_model.bin",
+    "threads": 2,
+    "steps": 50,
+    "guidance": 3.5,
+    "seed": 42,
+    "low_memory": true
+  }
+}

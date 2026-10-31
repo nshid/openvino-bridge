@@ -1,0 +1,24 @@
+{
+  "uri": "muse://extensions/openvino-bridge",
+  "type": "macros",
+  "title": "OpenVINO Bridge",
+  "description": "Checkpointed AudioSR with bounded CPU vocoder tiles and automatic resume.",
+  "category": "audio",
+  "version": "0.2.17",
+  "apiversion": 2,
+  "ui_context": "ProjectOpened",
+  "actions": [],
+  "contributes": {
+    "audacity.effects": [
+      {
+        "id": "openvino-bridge-super-resolution",
+        "title": "OpenVINO Super Resolution",
+        "description": "Enhance selected audio as a new track. Preview is not supported; use Apply.",
+        "vendor": "OpenVINO Bridge",
+        "group": "effect",
+        "script": "effects/super_resolution.js",
+        "factory": "createEffect"
+      }
+    ]
+  }
+}
