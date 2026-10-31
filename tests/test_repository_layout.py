@@ -7,7 +7,8 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-TEXT_SUFFIXES = {".py", ".js", ".ps1", ".sh", ".md", ".json", ".yml", ".yaml"}
+TEXT_SUFFIXES = {".py", ".js", ".ps1", ".sh", ".md", ".json", ".yml",
+                 ".yaml", ".cpp", ".h", ".ny", ".txt", ".cmake", ".ini"}
 WORKSTATION_PATHS = re.compile(
     r"(?i)(?:[a-z]:[\\/](?:Users[\\/][^\\/\s'\"]+|OpenVINO-Bridge|Program Files)"
     r"|/mnt/[a-z]/Users/[^/\s'\"]+|/home/" r"nshid(?:/|\b)"
