@@ -25,6 +25,7 @@ EOF
 }
 
 models=''
+models_explicit=false
 python=''
 runtime_dir=''
 extension_dir=''
@@ -38,7 +39,7 @@ while (($#)); do
         --models|--python|--runtime-dir|--extension-dir|--ffmpeg|--backend|--device|--checkpoint|--speech-checkpoint)
             (($# >= 2)) || { usage >&2; exit 2; }
             case "$1" in
-                --models) models="$2" ;;
+                --models) models="$2"; models_explicit=true ;;
                 --python) python="$2" ;;
                 --runtime-dir) runtime_dir="$2" ;;
                 --extension-dir) extension_dir="$2" ;;
@@ -93,6 +94,14 @@ if pgrep -u "$(id -u)" -f '[a]udacity4portable' >/dev/null 2>&1; then
     echo 'Close Audacity 4 before installing the bridge extension.' >&2
     exit 2
 fi
+if [[ "$backend" == openvino && -n "$models" && ! -d "$models" ]]; then
+    if [[ "$models_explicit" == true ]]; then
+        echo "OpenVINO model directory does not exist: $models" >&2
+        exit 2
+    fi
+    echo "Previous OpenVINO model directory is missing; searching for models: $models"
+    models=''
+fi
 if [[ "$backend" == openvino && -z "$models" ]]; then
     for candidate in "$data_home/openvino-bridge/models" "$HOME/openvino-models" \
                      /mnt/*/"Program Files"/Audacity/openvino-models; do
@@ -109,7 +118,9 @@ if [[ "$backend" == openvino && -z "$models" ]]; then
     }
 fi
 if [[ -n "$models" ]]; then
-    models="$(cd -- "$models" && pwd -P)"
+    # Upstream PyTorch uses checkpoint files, so its configured model_root may
+    # be a placeholder that has not been created yet.
+    models="$(realpath -m -- "$models")"
 fi
 runtime_dir="$(realpath -m -- "$runtime_dir")"
 extension_dir="$(realpath -m -- "$extension_dir")"
