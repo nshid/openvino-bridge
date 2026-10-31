@@ -22,3 +22,5 @@ jobs:
         run: bash audacity4-native/build_linux.sh
       - name: Exercise WAV handoff, worker, resume, and cancellation
         run: python3 audacity4-native/test_native.py audacity4-native/build/linux/x86_64/openvino_bridge_native.so
+      - name: Exercise Linux bridge supervision and job expiry
+        run: python3 -m unittest test_bridge_cli.py test_job_expiry.py
