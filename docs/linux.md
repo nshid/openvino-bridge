@@ -141,10 +141,12 @@ Use `--extension-dir` if your Audacity build uses another user extension path.
 By default jobs go in
 `${XDG_DATA_HOME:-$HOME/.local/share}/openvino-bridge-runtime/work/audacity4-jobs`.
 Use `--runtime-dir` to select another writable location with adequate free
-space. Jobs idle for more than 30 days
-can be cleaned up on the next run. The installer backs up an existing
-extension and copies its config, then applies the requested Linux backend and
-device. Omit `--backend` and `--device` on a later update to keep those values.
+space. Jobs idle for more than 30 days can be cleaned up on the next run. The
+installer keeps extension backups in the runtime directory's
+`extension-backups` folder, outside Audacity's extension scan path. It also
+archives backups left in the scan path by older installer versions. Existing
+settings are copied before applying the requested Linux backend and device.
+Omit `--backend` and `--device` on a later update to keep those values.
 
 ## First GPU test
 
