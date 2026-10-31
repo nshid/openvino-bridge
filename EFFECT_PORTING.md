@@ -9,7 +9,7 @@ The Audacity 3 `mod-openvino` DLL is not an Audacity 4 extension. The current Au
 | Whisper transcription (base) | Passed locally | Pending | Pending |
 | Music generation (mono) | Passed locally | Pending | Pending |
 
-Run `ov_bridge.py --config <local-config> diagnostics` to refresh the read-only asset inventory. Its `assets_present` result does not imply device compatibility, correct inference, or Audacity 4 support. `test_openvino_effect_assets.py` tests the inventory logic with temporary fixtures.
+Run `ov_bridge.py --config <local-config> diagnostics` to refresh the read-only asset inventory. Its `assets_present` result does not imply device compatibility, correct inference, or Audacity 4 support. `tests/test_openvino_effect_assets.py` tests the inventory logic with temporary fixtures.
 
 The first isolated DenseUNet pilot is `denseunet_noise_probe.py`. It accepts at most five seconds of mono or stereo audio, runs on CPU, writes a **new** 24-bit WAV, and does not touch the installed extension. The installed OpenVINO runtime completed a three-second stereo music smoke test on October 27, 2026. Output length/rate/channels were correct, with no clipping or non-finite samples. However, its RMS was about 26.7 dB below the music input and cross-correlation suggested approximately 24 ms latency. A speech-noise model may suppress music aggressively; this does **not** validate sound quality or establish equivalence with the Audacity 3 effect. Use a speech-with-noise fixture for the next quality test.
 
