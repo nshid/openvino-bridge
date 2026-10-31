@@ -174,7 +174,9 @@ if [[ -z "$python" ]]; then
     fi
 fi
 [[ -x "$python" ]] || { echo "Python is not executable: $python" >&2; exit 2; }
-python="$(realpath -- "$python")"
+# Keep the venv's python symlink: resolving the executable itself with
+# realpath switches to /usr/bin/python and loses the installed packages.
+python="$(cd -- "$(dirname -- "$python")" && pwd -P)/$(basename -- "$python")"
 ffmpeg="$(realpath -- "$ffmpeg")"
 if [[ "$backend" == upstream-pytorch && -z "$checkpoint" ]]; then
     echo 'Downloading upstream Basic and Speech AudioSR checkpoints.'
