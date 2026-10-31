@@ -5,7 +5,7 @@ usage() {
     cat <<'EOF'
 Usage: bash audacity4-native/install_linux.sh --python /path/to/venv/bin/python \
        [--models /path/to/openvino-models] [--backend openvino|upstream-pytorch] \
-       [--device CPU|GPU|GPU.N|CUDA|ROCM] [--checkpoint /path/to/basic.ckpt] \
+       [--device CPU|GPU|GPU.N|CUDA|ROCM|DML] [--checkpoint /path/to/basic.ckpt] \
        [--speech-checkpoint /path/to/speech.ckpt] \
        [--runtime-dir /writable/location] \
        [--extension-dir /path/to/Audacity4/extensions/openvino-bridge] \
@@ -15,7 +15,8 @@ Development install for Audacity 4.0.1 on Linux x86_64. Close Audacity first.
 Model weights and Python dependencies must already be installed. Existing
 bridge_config.json is preserved on updates; the previous extension is backed up.
 OpenVINO GPU is for Intel GPUs. CUDA uses NVIDIA PyTorch; ROCM uses AMD PyTorch.
-CUDA and ROCM are experimental and use the upstream AudioSR pipeline.
+WSL DirectML (DML) uses the Windows GPU driver through torch-directml.
+CUDA, ROCM, and DML are experimental and use the upstream AudioSR pipeline.
 EOF
 }
 
@@ -85,14 +86,14 @@ fi
 backend="${backend:-openvino}"
 device="${device:-CPU}"
 case "$backend:$device" in
-    openvino:CPU|openvino:GPU|openvino:GPU.[0-9]*|upstream-pytorch:CUDA|upstream-pytorch:ROCM) ;;
+    openvino:CPU|openvino:GPU|openvino:GPU.[0-9]*|upstream-pytorch:CUDA|upstream-pytorch:ROCM|upstream-pytorch:DML) ;;
     *) echo "Unsupported backend/device combination: $backend / $device" >&2; exit 2 ;;
 esac
 if [[ "$backend" == openvino && -z "$models" ]]; then
     echo 'OpenVINO requires --models.' >&2; exit 2
 fi
 if [[ "$backend" == upstream-pytorch && -z "$checkpoint" ]]; then
-    echo 'The experimental CUDA/ROCm backend requires a local Basic or Speech --checkpoint.' >&2; exit 2
+    echo 'The experimental PyTorch GPU backend requires a local Basic or Speech --checkpoint.' >&2; exit 2
 fi
 if [[ -n "$models" ]]; then
     models="$(cd -- "$models" && pwd -P)"
@@ -146,21 +147,16 @@ else
         [[ -f "$speech_checkpoint" ]] || { echo "Missing Speech checkpoint: $speech_checkpoint" >&2; exit 2; }
     fi
     "$python" -c 'import audiosr, numpy, soundfile, scipy, torch, torchaudio' || {
-        echo 'CUDA/ROCm needs audiosr, numpy, soundfile, scipy, torch and torchaudio.' >&2
+        echo 'PyTorch GPU needs audiosr, numpy, soundfile, scipy, torch and torchaudio.' >&2
         exit 2
     }
-    "$python" - "$device" <<'PY'
+    PYTHONPATH="$audio_sr_source${PYTHONPATH:+:$PYTHONPATH}" "$python" - "$device" <<'PY'
 import sys
-import torch
+from audio_sr_gpu_device import gpu_device
 
 requested = sys.argv[1]
-if not torch.cuda.is_available():
-    sys.exit('PyTorch cannot see a GPU; check the driver and matching CUDA/ROCm wheel')
-if requested == 'CUDA' and not torch.version.cuda:
-    sys.exit('This PyTorch build does not include NVIDIA CUDA')
-if requested == 'ROCM' and not torch.version.hip:
-    sys.exit('This PyTorch build does not include AMD ROCm/HIP')
-print(f'PyTorch {requested} GPU: {torch.cuda.get_device_name(0)}', flush=True)
+device, name = gpu_device(requested)
+print(f'PyTorch {requested} GPU: {name} ({device})', flush=True)
 PY
     models="${models:-$runtime_dir/models}"
 fi
