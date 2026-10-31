@@ -2,6 +2,11 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#if defined(_WIN32)
+#define EXT_EXPORT __declspec(dllexport)
+#else
+#define EXT_EXPORT __attribute__((visibility("default")))
+#endif
 #define EXT_STATUS_OK ((int32_t)0)
 #define EXT_STATUS_ERROR ((int32_t)1)
 #define EXT_STATUS_UNKNOWN_CALL ((int32_t)2)
