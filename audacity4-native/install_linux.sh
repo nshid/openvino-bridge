@@ -168,6 +168,11 @@ if [[ -z "$python" ]]; then
                 'huggingface_hub<1' progressbar2 ftfy timm
             "$python" -m pip install --no-deps 'audiosr==0.0.7'
         fi
+        # Upstream AudioSR imports matplotlib while constructing its decoder,
+        # although its package metadata does not declare that dependency.
+        if ! "$python" -c 'import matplotlib' >/dev/null 2>&1; then
+            "$python" -m pip install 'matplotlib<3.8'
+        fi
     else
         echo 'Use --python with a prepared PyTorch CUDA or ROCm environment.' >&2
         exit 2
@@ -178,6 +183,12 @@ fi
 # realpath switches to /usr/bin/python and loses the installed packages.
 python="$(cd -- "$(dirname -- "$python")" && pwd -P)/$(basename -- "$python")"
 ffmpeg="$(realpath -- "$ffmpeg")"
+if [[ "$backend" == upstream-pytorch ]]; then
+    "$python" -c 'import audiosr.pipeline, audiosr.latent_encoder.autoencoder' || {
+        echo 'Upstream AudioSR model imports failed; check the selected Python dependencies.' >&2
+        exit 2
+    }
+fi
 if [[ "$backend" == upstream-pytorch && -z "$checkpoint" ]]; then
     echo 'Downloading upstream Basic and Speech AudioSR checkpoints.'
     export HF_HOME="$runtime_dir/model-cache"
