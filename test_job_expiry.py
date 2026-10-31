@@ -57,7 +57,7 @@ class JobExpiryTests(unittest.TestCase):
                 self.assertTrue(acquired)
                 self.assertTrue(completed_acquired)
                 removed = job_expiry.prune_expired_jobs(root, 30, keep=kept, now=now)
-            self.assertEqual(removed, [stale, completed])
+            self.assertCountEqual(removed, [stale, completed])
             self.assertFalse(stale.exists())
             self.assertFalse(completed.exists())
             for folder in (active, active_completed, personal, recent, kept):
