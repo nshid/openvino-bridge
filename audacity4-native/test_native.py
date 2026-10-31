@@ -5,15 +5,12 @@ from __future__ import annotations
 import ctypes as c
 import json
 from pathlib import Path
+import struct
 import sys
 import tempfile
+import threading
+import time
 import wave
-
-import numpy as np
-
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from audio_sr_float_wav import write_float32
-
 
 def progress_worker_fixture() -> None:
     output = Path(sys.argv[sys.argv.index("--output") + 1])
@@ -22,6 +19,8 @@ def progress_worker_fixture() -> None:
           "measured_chunks=2 measured_seconds=1.000 tile_samples=0 "
           "tile_seconds=0.000 tiles_done=0 memory_wait_seconds=0.0 memory_waiting=0",
           flush=True)
+    if Path(sys.argv[sys.argv.index("--input") + 1]).name == "cancel.wav":
+        time.sleep(30)
     output.write_bytes(b"test output")
 
 
@@ -111,8 +110,13 @@ def main() -> None:
         assert list(read_right) == list(right)
         call("reader_close", [handle(reader)])
         float_output = Path(temp) / "rms-over-full-scale.wav"
-        samples_float = np.array([[0.25, 1.25, -1.5], [-0.75, -1.125, 0.5]], dtype=np.float32)
-        write_float32(float_output, samples_float)
+        samples_float = ((0.25, 1.25, -1.5), (-0.75, -1.125, 0.5))
+        float_data = b"".join(struct.pack("<ff", left, right)
+                              for left, right in zip(*samples_float))
+        float_header = struct.pack("<4sI4s4sIHHIIHH4sI", b"RIFF", 36 + len(float_data),
+                                   b"WAVE", b"fmt ", 16, 3, 2, 48000, 48000 * 8, 8, 32,
+                                   b"data", len(float_data))
+        float_output.write_bytes(float_header + float_data)
         reader = call("reader_open", [string(str(float_output))])[1]
         assert json.loads(call("reader_info", [handle(reader)])[1]) == {
             "channels": 2, "rate": 48000, "frames": 3}
@@ -166,6 +170,34 @@ def main() -> None:
         assert args[args.index("--seed") + 1] == "42"
         assert float(args[args.index("--guidance") + 1]) == 3.5
         assert call("progress", [])[1] == "Preparing AudioSR", "Previous job progress leaked"
+        cancel_input = Path(temp) / "cancel.wav"
+        cancel_input.write_bytes(wav.read_bytes())
+        cancel_log = Path(temp) / "cancel.log"
+        cancel_output = Path(temp) / "cancel-output.wav"
+        failure: list[Exception] = []
+        def run_slow_worker() -> None:
+            try:
+                call("run", [string(sys.executable), string(str(Path(__file__).resolve())),
+                             string(str(wav)), string(str(cancel_input)), string(str(cancel_output)),
+                             string(str(cancel_log)), number(50), number(1), number(60), number(0)])
+            except RuntimeError as exc:
+                failure.append(exc)
+        worker = threading.Thread(target=run_slow_worker)
+        worker.start()
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            if cancel_log.exists() and "bridge_progress=" in cancel_log.read_text(encoding="utf-8"):
+                break
+            time.sleep(0.05)
+        else:
+            call("cancel", [])
+            worker.join(timeout=5)
+            raise AssertionError("Slow fixture did not start")
+        call("cancel", [])
+        worker.join(timeout=8)
+        assert not worker.is_alive(), "Cancelled worker was not reaped"
+        assert failure and not cancel_output.exists(), "Cancellation did not stop the worker"
+        assert call("progress", [])[1] == "Preparing AudioSR"
     old_job = Path(call("job_dir", [])[1])
     fresh_job = Path(call("job_dir", [])[1])
     checkpoint_dir = old_job / "output.wav.audiosr-work"

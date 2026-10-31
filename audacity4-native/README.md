@@ -12,8 +12,8 @@ AudioSR can add unwanted texture to some recordings. Compare the output track wi
 
 ## Development and testing
 
-The extension is a Windows native DLL with an external Python worker. Source files are in `native/` and `effects/`; `manifest.json` registers the effect. `build.ps1` builds against the local Audacity 4 SDK. The test files in this directory check the native handoff, precision choices, ETA, and resume behavior. The bridge runner and model workers live in the repository root.
+The extension uses a Windows native DLL or a Linux x86_64 shared library with an external Python worker. Source files are in `native/` and `effects/`; `manifest.json` registers the effect. `build.ps1` builds against the local Windows Audacity 4 SDK. `build_linux.sh` builds the Linux library and `install_linux.sh` prepares a development install. The test files in this directory check the native handoff, precision choices, ETA, and resume behavior. The bridge runner and model workers live in the repository root.
 
-The current build has been tested on the development workstation with Audacity 4, DirectML FP32/FP16 Basic inference, and CPU fallbacks. It has not been validated as a clean-machine Windows installation or a Linux build. The Linux port requires a separate native process launcher and extension build. See [PACKAGING.md](../PACKAGING.md) and [EFFECT_PORTING.md](../EFFECT_PORTING.md).
+The Windows build has been tested on the development workstation with Audacity 4, DirectML FP32/FP16 Basic inference, and CPU fallbacks. The Linux source port has not yet been built or tested in Audacity on Linux; its first test uses OpenVINO CPU. See [LINUX.md](../LINUX.md), [PACKAGING.md](../PACKAGING.md), and [EFFECT_PORTING.md](../EFFECT_PORTING.md).
 
 Do not publish model weights, local configuration, job logs, audio fixtures, or the workstation-specific updater as a general installer. Official upstream and download links are in the [repository README](../README.md).

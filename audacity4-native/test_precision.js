@@ -6,8 +6,15 @@ const test = require("node:test");
 
 const source = fs.readFileSync(path.join(__dirname, "effects", "super_resolution.js"), "utf8");
 const context = { exports: {}, require: function () { return {}; } };
-vm.runInNewContext(source + "\nexports.precisionChoices = precisionChoices; exports.modelChoices = modelChoices;", context);
+vm.runInNewContext(source + "\nexports.precisionChoices = precisionChoices; exports.modelChoices = modelChoices; exports.pathJoin = pathJoin;", context);
 const choices = context.exports.precisionChoices;
+
+test("native effect paths use the host path separator", function () {
+    assert.equal(context.exports.pathJoin("/home/user/bridge/", "ov_bridge.py"),
+                 "/home/user/bridge/ov_bridge.py");
+    assert.equal(context.exports.pathJoin("H:\\bridge\\", "ov_bridge.py"),
+                 "H:\\bridge\\ov_bridge.py");
+});
 
 test("both registered models show FP32 first", function () {
     const tokens = Array.from(choices({

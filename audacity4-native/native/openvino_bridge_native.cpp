@@ -1,7 +1,21 @@
 // Audacity 4 extension ABI: https://github.com/audacity/audacity/blob/Audacity-4.0.1/src/extensions/native/nativeextension.h
+#ifdef _WIN32
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#else
+#include <cerrno>
+#include <chrono>
+#include <csignal>
+#include <cstdlib>
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <spawn.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <unistd.h>
+extern char **environ;
+#endif
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -22,11 +36,23 @@ namespace fs = std::filesystem;
 namespace {
 thread_local std::string response;
 std::mutex runMutex;
+#ifdef _WIN32
 HANDLE currentJob = nullptr;
+#else
+pid_t currentJob = -1;
+#endif
 fs::path currentLog;
 std::atomic<unsigned> nextJob{0};
 std::atomic<bool> cancelRequested{false};
+bool jobActive() {
+#ifdef _WIN32
+    return currentJob != nullptr;
+#else
+    return currentJob > 0;
+#endif
+}
 
+#ifdef _WIN32
 std::wstring widen(const char* text) {
     if (!text) return {};
     int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, nullptr, 0);
@@ -36,6 +62,14 @@ std::wstring widen(const char* text) {
     out.pop_back();
     return out;
 }
+#endif
+fs::path pathFromUtf8(const char* text) {
+    return fs::u8path(text ? text : "");
+}
+std::string pathUtf8(const fs::path& path) {
+    return path.u8string();
+}
+#ifdef _WIN32
 std::string narrow(const std::wstring& text) {
     int size = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), -1, nullptr, 0, nullptr, nullptr);
     if (size <= 0) return {};
@@ -44,6 +78,7 @@ std::string narrow(const std::wstring& text) {
     out.pop_back();
     return out;
 }
+#endif
 bool stringArg(const ext_value* a, uint32_t n, uint32_t i) {
     return i < n && a[i].type == EXT_VALUE_STRING && a[i].as_string;
 }
@@ -72,6 +107,7 @@ int32_t okObject(ext_value* result, void* object) {
     result->as_object = object;
     return EXT_STATUS_OK;
 }
+#ifdef _WIN32
 std::wstring quote(const std::wstring& arg) {
     std::wstring result = L"\"";
     unsigned slashes = 0;
@@ -94,7 +130,9 @@ std::wstring quote(const std::wstring& arg) {
 std::wstring winError(DWORD code) {
     return L"Windows error " + std::to_wstring(code);
 }
+#endif
 fs::path bundleRoot() {
+#ifdef _WIN32
     HMODULE module = nullptr;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                             reinterpret_cast<LPCWSTR>(&bundleRoot), &module)) return {};
@@ -103,6 +141,12 @@ fs::path bundleRoot() {
     if (!size || size >= buffer.size()) return {};
     buffer.resize(size);
     return fs::path(buffer).parent_path().parent_path().parent_path().parent_path();
+#else
+    Dl_info info{};
+    if (!dladdr(reinterpret_cast<void*>(&bundleRoot), &info) || !info.dli_fname) return {};
+    return fs::canonical(fs::u8path(info.dli_fname)).parent_path()
+        .parent_path().parent_path().parent_path();
+#endif
 }
 
 template<class T> void put(std::ostream& file, T data) {
@@ -181,7 +225,7 @@ std::string lastProgress() {
     // previous job's final progress to that new effect instance.
     {
         std::lock_guard<std::mutex> lock(runMutex);
-        if (currentJob) path = currentLog;
+        if (jobActive()) path = currentLog;
     }
     if (path.empty()) return "Preparing AudioSR";
     std::ifstream file(path, std::ios::binary | std::ios::ate);
@@ -200,9 +244,13 @@ std::string lastProgress() {
     return last.empty() ? "AudioSR processing" : last;
 }
 fs::path jobRoot() {
+#ifdef _WIN32
     wchar_t temp[MAX_PATH];
     if (!GetTempPathW(MAX_PATH, temp)) throw std::runtime_error("No temporary directory");
     return fs::path(temp) / L"OpenVINOBridge";
+#else
+    return fs::temp_directory_path() / "OpenVINOBridge";
+#endif
 }
 bool sameFile(const fs::path& left, const fs::path& right) {
     if (fs::file_size(left) != fs::file_size(right)) return false;
@@ -220,8 +268,8 @@ std::string resumableJob(const fs::path& fresh, int steps, int tileFrames,
                         const std::string& precision = {}) {
     const fs::path root = fresh.parent_path().parent_path();
     if (!fresh.is_absolute() || root.empty() || root == root.root_path()
-        || fresh.filename() != L"input.wav"
-        || fresh.parent_path().filename().wstring().rfind(L"job-", 0) != 0
+        || fresh.filename() != "input.wav"
+        || pathUtf8(fresh.parent_path().filename()).rfind("job-", 0) != 0
         || !fs::is_regular_file(fresh) || !fs::is_directory(root)) return {};
     fs::path best;
     fs::file_time_type newest{};
@@ -232,11 +280,11 @@ std::string resumableJob(const fs::path& fresh, int steps, int tileFrames,
                                                  : "directml-experimental-v1") + "\\\"");
     for (const auto& entry : fs::directory_iterator(root)) {
         if (!entry.is_directory() || entry.path() == fresh.parent_path()
-            || entry.path().filename().wstring().rfind(L"job-", 0) != 0) continue;
-        const fs::path oldInput = entry.path() / L"input.wav";
-        const fs::path manifest = entry.path() / L"output.wav.audiosr-work" / L"run.json";
+            || pathUtf8(entry.path().filename()).rfind("job-", 0) != 0) continue;
+        const fs::path oldInput = entry.path() / "input.wav";
+        const fs::path manifest = entry.path() / "output.wav.audiosr-work" / "run.json";
         if (!fs::is_regular_file(oldInput) || !fs::is_regular_file(manifest)
-            || fs::exists(entry.path() / L"output.wav") || fs::file_size(manifest) > 65536) continue;
+            || fs::exists(entry.path() / "output.wav") || fs::file_size(manifest) > 65536) continue;
         std::ifstream file(manifest);
         const std::string contents(std::istreambuf_iterator<char>{file}, {});
         if (!std::regex_search(contents, stepsField) || !std::regex_search(contents, tileField)
@@ -245,7 +293,7 @@ std::string resumableJob(const fs::path& fresh, int steps, int tileFrames,
         const auto modified = fs::last_write_time(manifest);
         if (best.empty() || modified > newest) { best = entry.path(); newest = modified; }
     }
-    return best.empty() ? std::string{} : narrow(best.wstring());
+    return best.empty() ? std::string{} : pathUtf8(best);
 }
 int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
     if (cancelRequested.load()) return error(result, "AudioSR was cancelled");
@@ -276,12 +324,15 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
     const bool resume = a[9].as_number == 1;
     if (steps < 1 || steps > 100 || threads < 1 || threads > 32 || chunkTimeout < 1 || chunkTimeout > 86400)
         return error(result, "Run settings out of range", EXT_STATUS_INVALID_ARGUMENT);
-    const fs::path python(widen(a[0].as_string)), script(widen(a[1].as_string));
-    const fs::path config(widen(a[2].as_string)), input(widen(a[3].as_string));
-    const fs::path output(widen(a[4].as_string)), log(widen(a[5].as_string));
+    const fs::path python = pathFromUtf8(a[0].as_string), script = pathFromUtf8(a[1].as_string);
+    const fs::path config = pathFromUtf8(a[2].as_string), input = pathFromUtf8(a[3].as_string);
+    const fs::path output = pathFromUtf8(a[4].as_string), log = pathFromUtf8(a[5].as_string);
     if (!fs::is_regular_file(python) || !fs::is_regular_file(script) || !fs::is_regular_file(config)
         || !fs::is_regular_file(input)) return error(result, "AudioSR installation or input is missing");
     if (fs::exists(output)) return error(result, "AudioSR output already exists; refusing overwrite");
+    int code = 1;
+    bool waitFailed = false;
+#ifdef _WIN32
     std::wstring command = quote(python.wstring()) + L" " + quote(script.wstring()) + L" --config "
         + quote(config.wstring()) + L" super-resolve --input " + quote(input.wstring())
         + L" --output " + quote(output.wstring()) + L" --steps " + std::to_wstring(steps)
@@ -344,8 +395,9 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
         TerminateJobObject(job, 1);
         WaitForSingleObject(process.hProcess, 10000);
     }
-    DWORD code = 1;
-    GetExitCodeProcess(process.hProcess, &code);
+    DWORD winCode = 1;
+    GetExitCodeProcess(process.hProcess, &winCode);
+    code = static_cast<int>(winCode);
     CloseHandle(process.hThread); CloseHandle(process.hProcess);
     {
         std::lock_guard<std::mutex> lock(runMutex);
@@ -353,7 +405,70 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
         currentLog.clear();
         CloseHandle(job);
     }
-    if (waited != WAIT_OBJECT_0) return error(result, "AudioSR process wait failed. See " + narrow(log.wstring()));
+    waitFailed = waited != WAIT_OBJECT_0;
+#else
+    std::vector<std::string> words = {
+        pathUtf8(python), pathUtf8(script), "--config", pathUtf8(config),
+        "super-resolve", "--input", pathUtf8(input), "--output", pathUtf8(output),
+        "--steps", std::to_string(steps), "--threads", std::to_string(threads),
+        "--chunk-timeout-seconds", std::to_string(chunkTimeout)
+    };
+    if (resume) words.emplace_back("--resume");
+    if (n >= 11 && std::string(a[10].as_string) != "auto") {
+        words.emplace_back("--precision"); words.emplace_back(a[10].as_string);
+    }
+    if (n >= 12) { words.emplace_back("--model"); words.emplace_back(a[11].as_string); }
+    if (n == 15) {
+        words.emplace_back("--output-rms");
+        words.emplace_back(std::string(a[12].as_string) == "on" ? "intel-per-channel" : "off");
+        words.emplace_back("--seed"); words.emplace_back(std::to_string(static_cast<int64_t>(a[13].as_number)));
+        words.emplace_back("--guidance"); words.emplace_back(std::to_string(a[14].as_number));
+    }
+    std::vector<char*> argv;
+    for (auto& word : words) argv.push_back(word.data());
+    argv.push_back(nullptr);
+    const int logFd = open(log.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    if (logFd < 0) return error(result, "Could not create AudioSR progress log: " + std::string(std::strerror(errno)));
+    posix_spawn_file_actions_t actions;
+    posix_spawnattr_t attributes;
+    posix_spawn_file_actions_init(&actions);
+    posix_spawnattr_init(&attributes);
+    posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+    posix_spawn_file_actions_adddup2(&actions, logFd, STDOUT_FILENO);
+    posix_spawn_file_actions_adddup2(&actions, logFd, STDERR_FILENO);
+    posix_spawn_file_actions_addclose(&actions, logFd);
+    posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
+    posix_spawnattr_setpgroup(&attributes, 0);
+    pid_t child = -1;
+    int startCode = 0;
+    {
+        std::lock_guard<std::mutex> lock(runMutex);
+        if (currentJob != -1 || cancelRequested.load()) {
+            posix_spawnattr_destroy(&attributes);
+            posix_spawn_file_actions_destroy(&actions);
+            close(logFd);
+            return error(result, cancelRequested.load() ? "AudioSR was cancelled" : "Another AudioSR job is already running");
+        }
+        startCode = posix_spawn(&child, python.c_str(), &actions, &attributes, argv.data(), environ);
+        if (startCode == 0) { currentJob = child; currentLog = log; }
+    }
+    posix_spawnattr_destroy(&attributes);
+    posix_spawn_file_actions_destroy(&actions);
+    close(logFd);
+    if (startCode != 0) return error(result, "Could not start bridge Python: " + std::string(std::strerror(startCode)));
+    int status = 0;
+    pid_t waited;
+    do { waited = waitpid(child, &status, 0); } while (waited == -1 && errno == EINTR);
+    waitFailed = waited != child;
+    if (waitFailed) kill(-child, SIGKILL);
+    else code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + (WIFSIGNALED(status) ? WTERMSIG(status) : 1);
+    {
+        std::lock_guard<std::mutex> lock(runMutex);
+        currentJob = -1;
+        currentLog.clear();
+    }
+#endif
+    if (waitFailed) return error(result, "AudioSR process wait failed. See " + pathUtf8(log));
     if (code != 0) {
         std::ifstream failureLog(log, std::ios::binary | std::ios::ate);
         if (failureLog) {
@@ -362,48 +477,61 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
             const std::string tail(std::istreambuf_iterator<char>{failureLog}, {});
             if (tail.find("Hybrid vocoder worker exited with code 124") != std::string::npos)
                 return error(result, "AudioSR vocoder tile timed out; completed tiles were saved. "
-                                     "Reapply to the same selection and preset to resume. See " + narrow(log.wstring()));
+                                     "Reapply to the same selection and preset to resume. See " + pathUtf8(log));
             if (tail.find("Hybrid vocoder worker exited with code 125") != std::string::npos)
                 return error(result, "AudioSR stopped because free memory fell too low; checkpoints were saved. "
-                                     "See " + narrow(log.wstring()));
+                                     "See " + pathUtf8(log));
         }
     }
     if (code != 0 || !fs::is_regular_file(output)) {
-        return error(result, "AudioSR failed (exit " + std::to_string(code) + "). See " + narrow(log.wstring()));
+        return error(result, "AudioSR failed (exit " + std::to_string(code) + "). See " + pathUtf8(log));
     }
-    return okString(result, narrow(output.wstring()));
+    return okString(result, pathUtf8(output));
 }
 } // namespace
 
-extern "C" __declspec(dllexport) int32_t extension_dispatch_v0(
+extern "C" EXT_EXPORT int32_t extension_dispatch_v0(
     const char* call, const ext_value* args, uint32_t count, ext_value* result) {
     if (!call || !result) return EXT_STATUS_INVALID_ARGUMENT;
     try {
         const std::string name(call);
-        if (name == "bundle_root") return okString(result, narrow(bundleRoot().wstring()));
+        if (name == "bundle_root") return okString(result, pathUtf8(bundleRoot()));
         if (name == "job_dir") {
             if (count != 0 && (count != 1 || !stringArg(args, count, 0)))
                 return error(result, "Invalid AudioSR job root", EXT_STATUS_INVALID_ARGUMENT);
             cancelRequested = false;
-            fs::path root = count == 1 ? fs::path(widen(args[0].as_string)) : jobRoot();
+            fs::path root = count == 1 ? pathFromUtf8(args[0].as_string) : jobRoot();
             if (!root.is_absolute() || root == root.root_path() || fs::is_symlink(root))
                 return error(result, "AudioSR job root must be an ordinary absolute directory");
             fs::create_directories(root);
             for (int i = 0; i < 10; ++i) {
-                fs::path path = root / (L"job-" + std::to_wstring(GetCurrentProcessId()) + L"-"
-                                         + std::to_wstring(GetTickCount64()) + L"-" + std::to_wstring(++nextJob));
-                if (fs::create_directory(path)) return okString(result, narrow(path.wstring()));
+#ifdef _WIN32
+                const auto processId = static_cast<uint64_t>(GetCurrentProcessId());
+                const auto tick = static_cast<uint64_t>(GetTickCount64());
+#else
+                const auto processId = static_cast<uint64_t>(getpid());
+                const auto tick = static_cast<uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+#endif
+                fs::path path = root / ("job-" + std::to_string(processId) + "-"
+                                         + std::to_string(tick) + "-" + std::to_string(++nextJob));
+                if (fs::create_directory(path)) return okString(result, pathUtf8(path));
             }
             return error(result, "Could not allocate AudioSR job directory");
         }
         if (name == "safe_threads") {
+#ifdef _WIN32
             const unsigned logical = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+#else
+            const long online = sysconf(_SC_NPROCESSORS_ONLN);
+            const unsigned logical = online > 0 ? static_cast<unsigned>(online) : 1u;
+#endif
             // Leave at least one logical processor, or a quarter of a larger
             // machine, available to Audacity and the operating system.
             const unsigned reserved = std::max(1u, logical / 4);
             // The actual OpenVINO count is further limited to physical cores
             // by ov_bridge.py. Avoid a fixed eight-thread ceiling on larger PCs.
             unsigned threads = std::max(1u, std::min(32u, logical > reserved ? logical - reserved : 1u));
+#ifdef _WIN32
             MEMORYSTATUSEX memory{};
             memory.dwLength = sizeof(memory);
             if (GlobalMemoryStatusEx(&memory)) {
@@ -419,6 +547,18 @@ extern "C" __declspec(dllexport) int32_t extension_dispatch_v0(
                 // Preserve the old conservative ceiling if RAM cannot be read.
                 threads = std::min(threads, 4u);
             }
+#else
+            std::ifstream memory("/proc/meminfo");
+            std::string key, unit;
+            uint64_t kib = 0, available = 0;
+            while (memory >> key >> kib >> unit) {
+                if (key == "MemAvailable:") { available = kib * 1024; break; }
+            }
+            constexpr uint64_t gib = 1024ull * 1024ull * 1024ull;
+            const unsigned memoryThreads = available > 4 * gib
+                ? static_cast<unsigned>(std::min<uint64_t>(32, (available - 4 * gib) / gib)) : 1u;
+            threads = std::max(1u, std::min(threads, available ? memoryThreads : 4u));
+#endif
             return okNumber(result, threads);
         }
         if (name == "resume_job") {
@@ -431,13 +571,13 @@ extern "C" __declspec(dllexport) int32_t extension_dispatch_v0(
                 return error(result, "Invalid resume precision", EXT_STATUS_INVALID_ARGUMENT);
             const int steps = static_cast<int>(args[1].as_number);
             if (steps < 1 || steps > 100) return error(result, "Invalid diffusion steps");
-            return okString(result, resumableJob(fs::path(widen(args[0].as_string)), steps,
+            return okString(result, resumableJob(pathFromUtf8(args[0].as_string), steps,
                                                  static_cast<int>(args[2].as_number),
                                                  count == 4 ? args[3].as_string : ""));
         }
         if (name == "read_text") {
             if (count != 1 || !stringArg(args, count, 0)) return error(result, "Invalid file path", EXT_STATUS_INVALID_ARGUMENT);
-            fs::path path(widen(args[0].as_string));
+            fs::path path = pathFromUtf8(args[0].as_string);
             if (fs::file_size(path) > 1048576) return error(result, "Configuration is too large");
             std::ifstream file(path, std::ios::binary);
             if (!file) return error(result, "Cannot read bridge configuration");
@@ -451,7 +591,7 @@ extern "C" __declspec(dllexport) int32_t extension_dispatch_v0(
             auto* writer = new Writer;
             writer->channels = static_cast<uint16_t>(channels);
             writer->rate = static_cast<uint32_t>(rate);
-            writer->file.open(fs::path(widen(args[0].as_string)), std::ios::binary | std::ios::out | std::ios::trunc);
+            writer->file.open(pathFromUtf8(args[0].as_string), std::ios::binary | std::ios::out | std::ios::trunc);
             if (!writer->file || !header(*writer)) { delete writer; return error(result, "Could not open input WAV"); }
             return okObject(result, writer);
         }
@@ -491,7 +631,7 @@ extern "C" __declspec(dllexport) int32_t extension_dispatch_v0(
         if (name == "reader_open") {
             if (count != 1 || !stringArg(args, count, 0)) return error(result, "Invalid reader arguments");
             auto* reader = new Reader;
-            reader->file.open(fs::path(widen(args[0].as_string)), std::ios::binary);
+            reader->file.open(pathFromUtf8(args[0].as_string), std::ios::binary);
             if (!reader->file || !parseHeader(*reader)) { delete reader; return error(result, "Invalid AudioSR output WAV"); }
             return okObject(result, reader);
         }
@@ -539,7 +679,13 @@ extern "C" __declspec(dllexport) int32_t extension_dispatch_v0(
         if (name == "cancel") {
             cancelRequested = true;
             std::lock_guard<std::mutex> lock(runMutex);
-            if (currentJob) TerminateJobObject(currentJob, 130);
+            if (jobActive()) {
+#ifdef _WIN32
+                TerminateJobObject(currentJob, 130);
+#else
+                kill(-currentJob, SIGKILL);
+#endif
+            }
             return okNumber(result, 1);
         }
         if (name == "run") return run(args, count, result);

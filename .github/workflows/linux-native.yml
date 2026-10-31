@@ -1,0 +1,24 @@
+name: Linux native smoke
+
+on:
+  push:
+    paths:
+      - '.github/workflows/linux-native.yml'
+      - 'audacity4-native/native/**'
+      - 'audacity4-native/build_linux.sh'
+      - 'audacity4-native/install_linux.sh'
+      - 'audacity4-native/test_native.py'
+      - 'audio_sr_float_wav.py'
+  workflow_dispatch:
+
+jobs:
+  native-abi:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check shell scripts
+        run: bash -n audacity4-native/build_linux.sh audacity4-native/install_linux.sh
+      - name: Build Linux native library
+        run: bash audacity4-native/build_linux.sh
+      - name: Exercise WAV handoff, worker, resume, and cancellation
+        run: python3 audacity4-native/test_native.py audacity4-native/build/linux/x86_64/openvino_bridge_native.so

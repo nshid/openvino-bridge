@@ -80,8 +80,9 @@ def _python_status(path: Path) -> dict:
         for line in venv_config.read_text(encoding="utf-8").splitlines():
             if line.lower().startswith("home = "):
                 home = Path(line.split("=", 1)[1].strip())
-                status["base_python_exists"] = (home / "python.exe").is_file()
-                status["base_python"] = str(home / "python.exe")
+                base_python = home / ("python.exe" if os.name == "nt" else "python3")
+                status["base_python_exists"] = base_python.is_file()
+                status["base_python"] = str(base_python)
                 break
     if status["exists"]:
         try:
@@ -109,12 +110,13 @@ def diagnostics(config: dict) -> int:
     sr = _sr_config(config)
     model_root = Path(config["model_root"]) / "audiosr"
     ffmpeg_bin = Path(config.get("ffmpeg_bin", ""))
+    ffmpeg_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
     openvino_python = Path(sr["openvino_python"])
     report = {
         "model_root": str(model_root),
         "basic_model_exists": (model_root / "basic/ddpm.xml").is_file(),
         "ffmpeg_bin": str(ffmpeg_bin),
-        "ffmpeg_exists": (ffmpeg_bin / "ffmpeg.exe").is_file(),
+        "ffmpeg_exists": (ffmpeg_bin / ffmpeg_name).is_file(),
         "vocoder_backend": sr["backend"],
         "openvino_python": _python_status(openvino_python),
         "pytorch_python": _python_status(Path(sr["pytorch_python"]))
@@ -371,8 +373,9 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
     if not (model_root / model / "ddpm.xml").is_file():
         raise FileNotFoundError(model_root / model / "ddpm.xml")
     ffmpeg_bin = Path(config.get("ffmpeg_bin", ""))
-    if not (ffmpeg_bin / "ffmpeg.exe").is_file():
-        raise FileNotFoundError(ffmpeg_bin / "ffmpeg.exe")
+    ffmpeg_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+    if not (ffmpeg_bin / ffmpeg_name).is_file():
+        raise FileNotFoundError(ffmpeg_bin / ffmpeg_name)
     openvino_python = Path(sr["openvino_python"])
     status = _python_status(openvino_python)
     command = [

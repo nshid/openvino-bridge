@@ -292,14 +292,16 @@ function createEta(steps, estimatedTotal, now, historySeconds, coldSeconds) {
 
 function nativeLibrary() {
     const lib = Native.open("openvino_bridge_native");
-    if (!lib) throw new Error("OpenVINO Bridge DLL is missing. Reinstall the extension.");
+    if (!lib) throw new Error("OpenVINO Bridge native library is missing. Reinstall the extension.");
     return lib;
 }
 
 function invoke(lib, name, args) { return lib.dispatch(name, args); }
 
 function pathJoin(dir, name) {
-    return String(dir).replace(/[\\/]+$/, "") + "\\" + name;
+    const root = String(dir);
+    const separator = /^[A-Za-z]:[\\/]/.test(root) || root.includes("\\") ? "\\" : "/";
+    return root.replace(/[\\/]+$/, "") + separator + name;
 }
 
 function precisionChoices(sr) {
