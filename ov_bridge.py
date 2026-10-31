@@ -19,9 +19,19 @@ import sys
 import threading
 import time
 
+_SOURCE_AUDIO_SR = Path(__file__).resolve().parent / "effects" / "audio_sr"
+if _SOURCE_AUDIO_SR.is_dir():
+    sys.path.insert(0, str(_SOURCE_AUDIO_SR))
+
 from awake_clock import seconds as awake_seconds
 from audio_sr_eta_history import HISTORY_NAME, record_success
 from job_expiry import job_lock, plugin_job_root, prune_expired_jobs
+
+
+def _audio_sr_file(name: str) -> Path:
+    """Locate an effect worker in source or in a flat installed bundle."""
+    candidate = _SOURCE_AUDIO_SR / name
+    return candidate if candidate.is_file() else Path(__file__).with_name(name)
 
 
 def _wall_seconds() -> float:
@@ -382,7 +392,7 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
     runtime_python = Path(sr.get("pytorch_python", "")) if upstream_gpu else Path(sr["openvino_python"])
     status = _python_status(runtime_python)
     command = [
-        str(runtime_python), str(Path(__file__).with_name(
+        str(runtime_python), str(_audio_sr_file(
             "audio_sr_upstream_runner.py" if upstream_gpu else "audio_sr_runner.py")),
         str(source), str(output), "--models", str(model_root),
         "--model-variant", model,
@@ -425,9 +435,9 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
         diffusion_python = Path(sr.get("ddpm_directml_python", ""))
         diffusion_model_dir = Path(sr.get("ddpm_directml_model_dir", ""))
         diffusion_precision = sr.get("ddpm_directml_precision", "fp16")
-        worker = Path(__file__).with_name("audio_sr_directml_ddim_worker.py")
-        helper = Path(__file__).with_name("audio_sr_ddpm_directml_probe.py")
-        fp32_helper = Path(__file__).with_name("audio_sr_fp32_ddpm_probe.py")
+        worker = _audio_sr_file("audio_sr_directml_ddim_worker.py")
+        helper = _audio_sr_file("audio_sr_ddpm_directml_probe.py")
+        fp32_helper = _audio_sr_file("audio_sr_fp32_ddpm_probe.py")
         if not diffusion_python.is_file():
             diffusion_gpu_fallback_reason = "missing-runtime"
         elif diffusion_precision not in ("fp16", "fp32"):
@@ -448,7 +458,7 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
     if sr.get("conditioner_directml_experimental", False):
         conditioner_python = Path(sr.get("conditioner_directml_python", ""))
         conditioner_model = Path(sr.get("conditioner_directml_model", ""))
-        conditioner_worker = Path(__file__).with_name("audio_sr_directml_conditioner_worker.py")
+        conditioner_worker = _audio_sr_file("audio_sr_directml_conditioner_worker.py")
         if not conditioner_python.is_file():
             conditioner_gpu_fallback_reason = "missing-runtime"
         elif not conditioner_worker.is_file():
@@ -490,8 +500,8 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
                     command.append("--vocoder-parallel-cpu-gpu")
         if sr.get("gpu_vae_experimental", False):
             gpu_vae_python = Path(sr.get("directml_python", ""))
-            gpu_vae_worker = Path(__file__).with_name("audio_sr_gpu_vae_trial.py")
-            gpu_vae_module = Path(__file__).with_name("audio_sr_gpu_vae.py")
+            gpu_vae_worker = _audio_sr_file("audio_sr_gpu_vae_trial.py")
+            gpu_vae_module = _audio_sr_file("audio_sr_gpu_vae.py")
             audiosr_package = pytorch_python.parent.parent / "Lib" / "site-packages" / "audiosr"
             if not gpu_vae_python.is_file() or not gpu_vae_worker.is_file() \
                     or not gpu_vae_module.is_file() or not audiosr_package.is_dir():
@@ -527,7 +537,7 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
                 print("bridge=short-tail-unavailable reason=missing-fp32-gpu-stage "
                       "fallback=normal-window", flush=True)
     if sr.get("gpu_stage_reuse_experimental", False):
-        batch_worker = Path(__file__).with_name("audio_sr_gpu_stage_batch_worker.py")
+        batch_worker = _audio_sr_file("audio_sr_gpu_stage_batch_worker.py")
         if (sr.get("ddpm_directml_precision") == "fp32" and batch_worker.is_file()
                 and "--experimental-ddpm-directml-python" in command
                 and "--experimental-conditioner-directml-python" in command):
@@ -548,8 +558,8 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
             print("bridge=gpu-stage-reuse-unavailable reason=missing-fp32-stage "
                   "fallback=normal-window", flush=True)
     if sr.get("grouped_gpu_tail_experimental", False):
-        vae_worker = Path(__file__).with_name("audio_sr_vae_window_reuse_trial.py")
-        vocoder_worker = Path(__file__).with_name("audio_sr_vocoder_window_reuse_trial.py")
+        vae_worker = _audio_sr_file("audio_sr_vae_window_reuse_trial.py")
+        vocoder_worker = _audio_sr_file("audio_sr_vocoder_window_reuse_trial.py")
         if ("--experimental-gpu-stage-reuse" in command
                 and "--experimental-gpu-vae-python" in command
                 and "--vocoder-gpu-python" in command
