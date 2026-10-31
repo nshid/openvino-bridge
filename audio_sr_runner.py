@@ -31,6 +31,8 @@ import torch
 import torchaudio
 from awake_clock import seconds as awake_seconds
 from patch_audiosr_groupnorm import replace_groupnorm
+from openvino_device import (compile_with_cpu_fallback, device_available,
+                             validate_device)
 from audio_sr_gpu_vae import GPUVaeSettings, try_decode as try_gpu_vae_decode
 from audio_sr_gpu_preload_queue import GPUPreloadQueue
 from audio_sr_ddpm_directml_probe import short_window_validated as short_gpu_window_validated
@@ -226,10 +228,9 @@ def _compile(core: ov.Core, path: Path, device: str, threads: int,
         # Ensure all rewritten primitive nodes have valid inferred shapes and
         # types before handing the graph to the CPU plugin.
         model.validate_nodes_and_infer_types()
-    config = {
-        ov.properties.inference_num_threads(): threads,
-        ov.properties.num_streams(): 1,
-    }
+    config = {ov.properties.num_streams(): 1}
+    if device == "CPU":
+        config[ov.properties.inference_num_threads()] = threads
     if name == "conditioner" and cache_dir is not None and device == "CPU":
         try:
             cache_dir.mkdir(parents=True, exist_ok=True)
@@ -360,13 +361,14 @@ class LazyModelSet:
 
     def __init__(self, model_root: Path, device: str, threads: int,
                  frames: int = 1024, cache_dir: Path | None = None,
-                 variant: str = "basic"):
+                 variant: str = "basic", require_gpu: bool = False):
         self.core = ov.Core()
         self.paths = _model_paths(model_root, variant)
         self.device = device
         self.threads = threads
         self.frames = frames
         self.cache_dir = cache_dir
+        self.require_gpu = require_gpu
         self.loaded = {}
 
     def get(self, name: str):
@@ -376,11 +378,12 @@ class LazyModelSet:
                 raise FileNotFoundError(f"Required AudioSR model is missing: {path}")
             print(f"compiling {name} on demand (threads={self.threads}, streams=1)...", flush=True)
             compile_started = time.perf_counter()
-            compiled = _compile(
-                self.core, path, self.device, self.threads,
-                lower_groupnorm=(name == "ddpm"), frames=self.frames, name=name,
-                cache_dir=self.cache_dir,
-            )
+            compiled = compile_with_cpu_fallback(
+                lambda target: _compile(
+                    self.core, path, target, self.threads,
+                    lower_groupnorm=(name == "ddpm"), frames=self.frames, name=name,
+                    cache_dir=self.cache_dir),
+                self.device, name, self.require_gpu)
             if name == "conditioner":
                 print(f"stage=conditioner-compile-complete "
                       f"seconds={time.perf_counter() - compile_started:.2f} "
@@ -464,10 +467,12 @@ def _sampler_generator_after_encode(seed: int, latent_shape: tuple[int, ...]) ->
 
 def compile_models(model_root: Path, device: str, threads: int, low_memory: bool = False,
                    skip_vocoder: bool = False, frames: int = 1024,
-                   cache_dir: Path | None = None, variant: str = "basic"):
+                   cache_dir: Path | None = None, variant: str = "basic",
+                   require_gpu: bool = False):
     if low_memory:
         print("low-memory mode: models compile on demand and release after last use", flush=True)
-        return LazyModelSet(model_root, device, threads, frames, cache_dir, variant)
+        return LazyModelSet(model_root, device, threads, frames, cache_dir, variant,
+                            require_gpu)
 
     core = ov.Core()
     paths = _model_paths(model_root, variant)
@@ -482,10 +487,11 @@ def compile_models(model_root: Path, device: str, threads: int, low_memory: bool
         if not path.is_file():
             raise FileNotFoundError(f"Required AudioSR model is missing: {path}")
         print(f"compiling {name} (CPU threads/model={threads}, streams=1)...", flush=True)
-        compiled[name] = _compile(
-            core, path, device, threads, lower_groupnorm=(name == "ddpm"),
-            frames=frames, name=name, cache_dir=cache_dir,
-        )
+        compiled[name] = compile_with_cpu_fallback(
+            lambda target: _compile(
+                core, path, target, threads, lower_groupnorm=(name == "ddpm"),
+                frames=frames, name=name, cache_dir=cache_dir),
+            device, name, require_gpu)
         print(
             f"compiled {name}: inputs={len(compiled[name].inputs)} "
             f"outputs={len(compiled[name].outputs)}",
@@ -2026,6 +2032,8 @@ def main():
     ap.add_argument("--models", type=Path, required=True)
     ap.add_argument("--model-variant", choices=("basic", "speech"), default="basic")
     ap.add_argument("--device", default="CPU")
+    ap.add_argument("--require-gpu", action="store_true",
+                    help="Fail if any OpenVINO model cannot run on the requested GPU")
     ap.add_argument("--threads", type=int, default=2,
                     help="CPU threads for OpenVINO and PyTorch inference (default: 2)")
     ap.add_argument("--vocoder-backend", choices=("openvino", "pytorch"),
@@ -2105,6 +2113,22 @@ def main():
     ap.add_argument("--resume", action="store_true",
                     help="Reuse completed chunks from the matching .audiosr-work folder")
     args = ap.parse_args()
+
+    try:
+        validate_device(args.device)
+    except ValueError as exc:
+        ap.error(str(exc))
+    if args.require_gpu and args.device == "CPU":
+        ap.error("--require-gpu needs --device GPU or GPU.<index>")
+    if args.device != "CPU":
+        available = ov.Core().available_devices
+        print(f"stage=openvino-devices available={','.join(available)} "
+              f"requested={args.device}", flush=True)
+        if not device_available(args.device, available):
+            ap.error(f"OpenVINO GPU {args.device} is unavailable; check Intel graphics drivers")
+        if not args.low_memory:
+            args.low_memory = True
+            print("stage=openvino-gpu-low-memory enabled=1", flush=True)
 
     if args.threads < 1:
         ap.error("--threads must be at least 1")
@@ -2298,7 +2322,8 @@ def main():
         cache_dir = args.window_validation_report.parent / "compiled-model-cache"
         models = compile_models(args.models, args.device, args.threads, args.low_memory,
                                 skip_vocoder=args.vocoder_backend == "pytorch", frames=frames,
-                                cache_dir=cache_dir, variant=args.model_variant)
+                                cache_dir=cache_dir, variant=args.model_variant,
+                                require_gpu=args.require_gpu)
         if not args.low_memory:
             _memory_note("all-models-compiled")
     else:

@@ -99,8 +99,8 @@ def _sr_config(config: dict) -> dict:
     sr = config.get("super_resolution", {})
     if not sr.get("enabled", False):
         raise ValueError("Super Resolution is disabled in the bridge config")
-    if sr.get("backend") not in ("openvino", "pytorch"):
-        raise ValueError("super_resolution.backend must be openvino or pytorch")
+    if sr.get("backend") not in ("openvino", "pytorch", "upstream-pytorch"):
+        raise ValueError("super_resolution.backend must be openvino, pytorch, or upstream-pytorch")
     return sr
 
 
@@ -111,18 +111,20 @@ def diagnostics(config: dict) -> int:
     model_root = Path(config["model_root"]) / "audiosr"
     ffmpeg_bin = Path(config.get("ffmpeg_bin", ""))
     ffmpeg_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
-    openvino_python = Path(sr["openvino_python"])
+    runtime_python = Path(sr.get("pytorch_python", sr.get("openvino_python", ""))) \
+        if sr["backend"] == "upstream-pytorch" else Path(sr["openvino_python"])
     report = {
         "model_root": str(model_root),
         "basic_model_exists": (model_root / "basic/ddpm.xml").is_file(),
         "ffmpeg_bin": str(ffmpeg_bin),
         "ffmpeg_exists": (ffmpeg_bin / ffmpeg_name).is_file(),
         "vocoder_backend": sr["backend"],
-        "openvino_python": _python_status(openvino_python),
+        "openvino_python": _python_status(runtime_python),
         "pytorch_python": _python_status(Path(sr["pytorch_python"]))
-        if sr["backend"] == "pytorch" else None,
+        if sr["backend"] in ("pytorch", "upstream-pytorch") else None,
         "pytorch_checkpoint_exists": Path(sr["pytorch_checkpoint"]).is_file()
-        if sr["backend"] == "pytorch" else None,
+        if sr["backend"] == "pytorch" else (Path(sr["pytorch_checkpoint"]).is_file()
+        if sr["backend"] == "upstream-pytorch" and sr.get("pytorch_checkpoint") else None),
         "device": sr.get("device", "CPU"),
         "implemented_operations": ["super_resolution"],
         "other_effect_assets": inventory(Path(config["model_root"])),
@@ -370,16 +372,18 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
     if not source.is_file():
         raise FileNotFoundError(source)
     model_root = Path(config["model_root"]) / "audiosr"
-    if not (model_root / model / "ddpm.xml").is_file():
+    upstream_gpu = sr["backend"] == "upstream-pytorch"
+    if not upstream_gpu and not (model_root / model / "ddpm.xml").is_file():
         raise FileNotFoundError(model_root / model / "ddpm.xml")
     ffmpeg_bin = Path(config.get("ffmpeg_bin", ""))
     ffmpeg_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
     if not (ffmpeg_bin / ffmpeg_name).is_file():
         raise FileNotFoundError(ffmpeg_bin / ffmpeg_name)
-    openvino_python = Path(sr["openvino_python"])
-    status = _python_status(openvino_python)
+    runtime_python = Path(sr.get("pytorch_python", "")) if upstream_gpu else Path(sr["openvino_python"])
+    status = _python_status(runtime_python)
     command = [
-        str(openvino_python), str(Path(__file__).with_name("audio_sr_runner.py")),
+        str(runtime_python), str(Path(__file__).with_name(
+            "audio_sr_upstream_runner.py" if upstream_gpu else "audio_sr_runner.py")),
         str(source), str(output), "--models", str(model_root),
         "--model-variant", model,
         "--device", sr.get("device", "CPU"),
@@ -388,10 +392,30 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
         "--guidance", str(guidance),
         "--seed", str(seed),
         "--output-rms", output_rms,
-        "--vocoder-backend", sr["backend"],
+        "--vocoder-backend", "openvino" if upstream_gpu else sr["backend"],
         "--window-seconds", sr.get("window_seconds", "auto"),
     ]
+    if upstream_gpu:
+        if os.name == "nt":
+            raise ValueError("The upstream PyTorch GPU backend currently supports Linux only")
+        if sr.get("device") not in ("CUDA", "ROCM"):
+            raise ValueError("Upstream PyTorch GPU device must be CUDA or ROCM")
+        if resume:
+            raise ValueError("Upstream PyTorch GPU jobs do not yet support resume")
+        checkpoint = (sr.get("pytorch_speech_checkpoint") if model == "speech"
+                      else sr.get("pytorch_checkpoint"))
+        if model == "speech" and not checkpoint:
+            raise ValueError("Speech requires a separate upstream PyTorch Speech checkpoint")
+        if checkpoint:
+            if not Path(checkpoint).is_file():
+                raise FileNotFoundError(checkpoint)
+            command.extend(("--checkpoint", str(checkpoint)))
+        command.append("--require-gpu")
+    elif sr.get("require_gpu", False):
+        command.append("--require-gpu")
     if experimental_silence_bypass:
+        if upstream_gpu:
+            raise ValueError("Experimental silence bypass is unavailable with the upstream GPU backend")
         command.append("--experimental-silence-bypass")
     if sr.get("low_memory", True):
         command.append("--low-memory")
@@ -561,7 +585,7 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
                           "note": "No audio processing started"}, indent=2))
         return 0
     if not status["runnable"]:
-        raise RuntimeError(f"OpenVINO Python environment is not runnable: {status}")
+        raise RuntimeError(f"AudioSR Python environment is not runnable: {status}")
     if gpu_fallback_reason:
         print(f"bridge=vocoder-gpu-unavailable reason={gpu_fallback_reason} "
               "fallback=cpu", flush=True)
@@ -586,17 +610,22 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
     environment = os.environ.copy()
     environment["PATH"] = str(ffmpeg_bin) + os.pathsep + environment.get("PATH", "")
     root = plugin_job_root(output, configured_job_root)
-    if root is None:
+    def launch() -> int:
+        if upstream_gpu:
+            return _run_monitored(command, timeout_seconds, environment=environment,
+                                  chunk_timeout_seconds=chunk_timeout_seconds)
         return _run_with_recovery(command, output, environment, timeout_seconds,
                                   chunk_timeout_seconds)
+
+    if root is None:
+        return launch()
     with job_lock(output.parent) as acquired:
         if not acquired:
             raise RuntimeError("This AudioSR job is already running in another process")
         if retention_days:
             prune_expired_jobs(root, retention_days, keep=output.parent)
         began = awake_seconds()
-        result = _run_with_recovery(command, output, environment, timeout_seconds,
-                                    chunk_timeout_seconds)
+        result = launch()
         if result == 0 and output.is_file() and not resume:
             try:
                 row = record_success(Path(__file__).with_name(HISTORY_NAME),

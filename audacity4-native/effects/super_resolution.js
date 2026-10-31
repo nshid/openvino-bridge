@@ -319,9 +319,12 @@ function precisionChoices(sr) {
     return choices;
 }
 
-function modelChoices(_sr) {
-    return [{ token: "basic", name: "Basic" },
-            { token: "speech", name: "Speech" }];
+function modelChoices(sr) {
+    const choices = [{ token: "basic", name: "Basic" }];
+    if (!sr || sr.backend !== "upstream-pytorch" || sr.pytorch_speech_checkpoint) {
+        choices.push({ token: "speech", name: "Speech" });
+    }
+    return choices;
 }
 
 function dialogPrecisionChoices() {
