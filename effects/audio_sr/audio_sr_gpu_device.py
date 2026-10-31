@@ -28,8 +28,9 @@ def gpu_device(provider: str):
         if not torch.allclose(actual, torch.tensor([[[3., 6., 9.]]])):
             raise RuntimeError("DirectML convolution preflight produced incorrect values")
         try:
-            name = torch_directml.device_name(0).rstrip("\x00")
-        except (AttributeError, RuntimeError):
+            raw_name = torch_directml.device_name(0)
+            name = (raw_name.decode() if isinstance(raw_name, bytes) else str(raw_name)).rstrip("\x00")
+        except (AttributeError, RuntimeError, TypeError, ValueError, IndexError):
             name = str(device)
         return device, name
 
