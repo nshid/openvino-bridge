@@ -39,7 +39,7 @@ class StageCacheTests(unittest.TestCase):
 
 class FourWindowScheduleTests(unittest.TestCase):
     def test_grouped_one_model_then_paired_control(self):
-        source = Path(__file__).with_name("audio_sr_grouped_gpu_pipeline_trial.py")
+        source = Path(__file__).resolve().parents[1] / "audio_sr_grouped_gpu_pipeline_trial.py"
         tree = ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
         functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)
                      and node.name in {"_grouped", "_paired"}]

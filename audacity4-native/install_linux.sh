@@ -124,7 +124,7 @@ config = {
 destination.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 PY
 fi
-"$python" "$source_dir/test_native.py" "$stage/platform/linux/x86_64/openvino_bridge_native.so"
+"$python" "$source_dir/../tests/test_native.py" "$stage/platform/linux/x86_64/openvino_bridge_native.so"
 "$python" "$stage/ov_bridge.py" --config "$stage/bridge_config.json" diagnostics
 if [[ -e "$extension_dir" ]]; then
     backup="$extension_dir.backup-$(date +%Y%m%d-%H%M%S)"

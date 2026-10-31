@@ -63,7 +63,7 @@ For a CLI preflight, run:
 
 ```bash
 "$HOME/openvino-bridge-venv/bin/python" \
-  audacity4-native/test_native.py \
+  tests/test_native.py \
   "${XDG_DATA_HOME:-$HOME/.local/share}/Audacity/Audacity4/extensions/openvino-bridge/platform/linux/x86_64/openvino_bridge_native.so"
 "$HOME/openvino-bridge-venv/bin/python" ov_bridge.py \
   --config "${XDG_DATA_HOME:-$HOME/.local/share}/Audacity/Audacity4/extensions/openvino-bridge/bridge_config.json" \

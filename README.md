@@ -24,6 +24,7 @@ plugin packages do not install this Audacity 4 extension.
 - [Effect status and porting plan](EFFECT_PORTING.md)
 - [Packaging and Windows/Linux release plan](PACKAGING.md)
 - [Linux x86_64 development build and test guide](LINUX.md)
+- [Test suite and commands](tests/README.md)
 - [Usage overview](docs/Usage.md) and [current development details](audacity4-native/README.md)
 - [Contributing](CONTRIBUTING.md) — issues and pull requests are welcome.
 - [Releases](https://github.com/nshid/openvino-bridge/releases) — installer assets

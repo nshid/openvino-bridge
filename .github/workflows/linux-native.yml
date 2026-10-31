@@ -7,11 +7,9 @@ on:
       - 'audacity4-native/native/**'
       - 'audacity4-native/build_linux.sh'
       - 'audacity4-native/install_linux.sh'
-      - 'audacity4-native/test_native.py'
+      - 'tests/**'
       - 'audio_sr_float_wav.py'
       - 'ov_bridge.py'
-      - 'test_bridge_cli.py'
-      - 'test_job_expiry.py'
   workflow_dispatch:
 
 jobs:
@@ -24,6 +22,6 @@ jobs:
       - name: Build Linux native library
         run: bash audacity4-native/build_linux.sh
       - name: Exercise WAV handoff, worker, resume, and cancellation
-        run: python3 audacity4-native/test_native.py audacity4-native/build/linux/x86_64/openvino_bridge_native.so
+        run: python3 tests/test_native.py audacity4-native/build/linux/x86_64/openvino_bridge_native.so
       - name: Exercise Linux bridge supervision and job expiry
-        run: python3 -m unittest test_bridge_cli.py test_job_expiry.py
+        run: python3 -m unittest tests.test_bridge_cli tests.test_job_expiry
