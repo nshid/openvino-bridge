@@ -26,24 +26,39 @@ OVERLAP = 4_800
 def _load_model(model_name: str, checkpoint: Path | None, device: torch.device):
     from audiosr import pipeline
 
+    original_load = pipeline.torch.load
+    downloader = pipeline.download_checkpoint
+
+    def load_checkpoint(*args, **kwargs):
+        # AudioSR 0.0.7 passes a DirectML torch.device to torch.load, which
+        # torch-directml interprets as an integer adapter index and rejects.
+        # Deserialize on CPU, then let build_model move the complete model.
+        if kwargs.get("map_location") == device:
+            kwargs["map_location"] = "cpu"
+            print("stage=upstream-checkpoint-loaded-on-cpu", flush=True)
+        return original_load(*args, **kwargs)
+
     if checkpoint is not None:
         if not checkpoint.is_file():
             raise FileNotFoundError(checkpoint)
         # Current upstream build_model accepts ckpt_path but overwrites it with
         # download_checkpoint(model_name). Redirect only this one model load to
         # the explicitly supplied local checkpoint; restore the function after.
-        downloader = pipeline.download_checkpoint
         pipeline.download_checkpoint = lambda _name: str(checkpoint)
-        try:
+    if device.type == "privateuseone":
+        pipeline.torch.load = load_checkpoint
+    try:
+        if checkpoint is not None:
             model = pipeline.build_model(ckpt_path=str(checkpoint),
                                          device=device,
                                          model_name=model_name)
-        finally:
-            pipeline.download_checkpoint = downloader
-    else:
-        print("stage=upstream-checkpoint source=upstream-cache-or-download", flush=True)
-        model = pipeline.build_model(device=device,
-                                     model_name=model_name)
+        else:
+            print("stage=upstream-checkpoint source=upstream-cache-or-download", flush=True)
+            model = pipeline.build_model(device=device,
+                                         model_name=model_name)
+    finally:
+        pipeline.download_checkpoint = downloader
+        pipeline.torch.load = original_load
     return model, pipeline.super_resolution
 
 
@@ -170,3 +185,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
