@@ -12,6 +12,8 @@
     "steps": 50,
     "guidance": 3.5,
     "seed": 42,
+    "prevent_sleep_during_job": true,
+    "max_job_duration_hours": 12,
     "low_memory": true
   }
 }

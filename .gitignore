@@ -10,6 +10,7 @@ packages/
 release/
 trial-output/
 work/
+local/
 audacity4-native/build/
 *.log
 *.log.err

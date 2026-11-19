@@ -4,7 +4,7 @@ Issues and pull requests from invited collaborators are welcome while the
 repository is private. This is an independent Audacity 4 bridge; the original
 Intel Audacity plugin and AudioSR projects are linked in the README.
 
-Before proposing a change, check [EFFECT_PORTING.md](EFFECT_PORTING.md) for the
+Before proposing a change, check [effect status](docs/effects.md) for the
 current feature status. Keep each pull request focused on one effect or fix.
 Describe the model and device used, the Audacity version, a short reproducible
 test, and any audible difference. Include tests for processing and failure paths

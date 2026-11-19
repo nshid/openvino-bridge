@@ -19,9 +19,20 @@ import sys
 import threading
 import time
 
+_SOURCE_AUDIO_SR = Path(__file__).resolve().parent / "effects" / "audio_sr"
+if _SOURCE_AUDIO_SR.is_dir():
+    sys.path.insert(0, str(_SOURCE_AUDIO_SR))
+
 from awake_clock import seconds as awake_seconds
 from audio_sr_eta_history import HISTORY_NAME, record_success
 from job_expiry import job_lock, plugin_job_root, prune_expired_jobs
+from job_sleep_guard import hold_job_awake
+
+
+def _audio_sr_file(name: str) -> Path:
+    """Locate an effect worker in source or in a flat installed bundle."""
+    candidate = _SOURCE_AUDIO_SR / name
+    return candidate if candidate.is_file() else Path(__file__).with_name(name)
 
 
 def _wall_seconds() -> float:
@@ -80,8 +91,9 @@ def _python_status(path: Path) -> dict:
         for line in venv_config.read_text(encoding="utf-8").splitlines():
             if line.lower().startswith("home = "):
                 home = Path(line.split("=", 1)[1].strip())
-                status["base_python_exists"] = (home / "python.exe").is_file()
-                status["base_python"] = str(home / "python.exe")
+                base_python = home / ("python.exe" if os.name == "nt" else "python3")
+                status["base_python_exists"] = base_python.is_file()
+                status["base_python"] = str(base_python)
                 break
     if status["exists"]:
         try:
@@ -98,8 +110,8 @@ def _sr_config(config: dict) -> dict:
     sr = config.get("super_resolution", {})
     if not sr.get("enabled", False):
         raise ValueError("Super Resolution is disabled in the bridge config")
-    if sr.get("backend") not in ("openvino", "pytorch"):
-        raise ValueError("super_resolution.backend must be openvino or pytorch")
+    if sr.get("backend") not in ("openvino", "pytorch", "upstream-pytorch"):
+        raise ValueError("super_resolution.backend must be openvino, pytorch, or upstream-pytorch")
     return sr
 
 
@@ -109,18 +121,21 @@ def diagnostics(config: dict) -> int:
     sr = _sr_config(config)
     model_root = Path(config["model_root"]) / "audiosr"
     ffmpeg_bin = Path(config.get("ffmpeg_bin", ""))
-    openvino_python = Path(sr["openvino_python"])
+    ffmpeg_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+    runtime_python = Path(sr.get("pytorch_python", sr.get("openvino_python", ""))) \
+        if sr["backend"] == "upstream-pytorch" else Path(sr["openvino_python"])
     report = {
         "model_root": str(model_root),
         "basic_model_exists": (model_root / "basic/ddpm.xml").is_file(),
         "ffmpeg_bin": str(ffmpeg_bin),
-        "ffmpeg_exists": (ffmpeg_bin / "ffmpeg.exe").is_file(),
+        "ffmpeg_exists": (ffmpeg_bin / ffmpeg_name).is_file(),
         "vocoder_backend": sr["backend"],
-        "openvino_python": _python_status(openvino_python),
+        "openvino_python": _python_status(runtime_python),
         "pytorch_python": _python_status(Path(sr["pytorch_python"]))
-        if sr["backend"] == "pytorch" else None,
+        if sr["backend"] in ("pytorch", "upstream-pytorch") else None,
         "pytorch_checkpoint_exists": Path(sr["pytorch_checkpoint"]).is_file()
-        if sr["backend"] == "pytorch" else None,
+        if sr["backend"] == "pytorch" else (Path(sr["pytorch_checkpoint"]).is_file()
+        if sr["backend"] == "upstream-pytorch" and sr.get("pytorch_checkpoint") else None),
         "device": sr.get("device", "CPU"),
         "implemented_operations": ["super_resolution"],
         "other_effect_assets": inventory(Path(config["model_root"])),
@@ -208,7 +223,7 @@ def _run_monitored(command: list[str], timeout_seconds: float | None = None,
                         or "stage=vocoder-memory-backoff" in line):
                     last_vocoder_heartbeat = awake_seconds()
                 chunk_event = re.match(
-                    r"channel=(\d+/\d+) chunk=(\d+/\d+) status=(starting|resumed|checkpointed)\b",
+                    r"channel=(\d+/\d+) chunk=(\d+/\d+) status=(starting|resumed|checkpointed|completed)\b",
                     line,
                 )
                 if chunk_event:
@@ -269,15 +284,20 @@ def _run_with_recovery(command: list[str], output: Path, environment: dict[str, 
                        chunk_timeout_seconds: float) -> int:
     """Restart only watchdog-stopped workers; reuse their saved DDIM/chunk state."""
     restarts = 0
+    deadline = awake_seconds() + timeout_seconds if timeout_seconds is not None else None
     checkpoint_manifest = output.with_name(output.name + ".audiosr-work") / "run.json"
     while True:
+        remaining = max(0.0, deadline - awake_seconds()) if deadline is not None else None
+        if remaining is not None and remaining <= 0:
+            print("bridge=overall-timeout before-retry", flush=True)
+            return 124
         multiplier = 2 ** min(restarts, 12)
         result = _run_monitored(
-            command, timeout_seconds, environment=environment,
+            command, remaining, environment=environment,
             stall_seconds=900.0 * multiplier,
             chunk_timeout_seconds=chunk_timeout_seconds * multiplier,
         )
-        if result not in (125, 126) or timeout_seconds is not None:
+        if result not in (125, 126):
             return result
         if output.is_file():
             # Never run over a completed result, even if the worker exited oddly.
@@ -286,6 +306,8 @@ def _run_with_recovery(command: list[str], output: Path, environment: dict[str, 
         if checkpoint_manifest.is_file() and "--resume" not in command:
             command = command + ["--resume"]
         delay = min(5 * 2 ** min(restarts - 1, 6), 300)
+        if deadline is not None:
+            delay = min(delay, max(0.0, deadline - awake_seconds()))
         print(f"bridge=auto-retry reason={'stall' if result == 125 else 'chunk-timeout'} "
               f"attempt={restarts + 1} checkpoint={int(checkpoint_manifest.is_file())} "
               f"next_stall_seconds={900 * (2 ** min(restarts, 12)):.0f} "
@@ -303,8 +325,10 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
                   experimental_silence_bypass: bool = False,
                   model: str = "basic", output_rms_override: str | None = None,
                   seed_override: int | None = None,
-                  guidance_override: float | None = None) -> int:
+                  guidance_override: float | None = None,
+                  prevent_sleep_override: bool | None = None) -> int:
     sr = dict(_sr_config(config))
+    offload_precision = precision_override
     if model not in ("basic", "speech"):
         raise ValueError("Unknown Super Resolution model")
     if model == "speech":
@@ -326,6 +350,11 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
             raise ValueError("Speech currently uses its OpenVINO CPU model; choose Installed default precision")
         if precision_override not in ("fp16", "fp32"):
             raise ValueError("AudioSR precision must be fp16 or fp32")
+        if sr.get("backend") == "upstream-pytorch" and sr.get("device") == "DML":
+            print(f"bridge=precision {precision_override} backend=bounded-linux-dml", flush=True)
+            sr["bounded_dml_precision"] = precision_override
+            precision_override = None
+    if precision_override is not None:
         if not sr.get("ddpm_directml_experimental", False):
             raise ValueError("Precision selection requires DirectML diffusion")
         model_dir = sr.get(f"ddpm_{precision_override}_model_dir", "")
@@ -367,16 +396,39 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
         raise ValueError("super_resolution.job_root must be an absolute directory path")
     if not source.is_file():
         raise FileNotFoundError(source)
+    offload = sr.get("wsl_windows_bridge")
+    if offload is not None:
+        if not isinstance(offload, dict) or not isinstance(offload.get("enabled", False), bool):
+            raise ValueError("wsl_windows_bridge must be an object with a boolean enabled field")
+        if offload.get("enabled"):
+            if sr.get("backend") != "upstream-pytorch" or sr.get("device") != "DML":
+                raise ValueError("Windows offload requires upstream-pytorch with device DML")
+            from wsl_windows_offload import run_offload
+            return run_offload(offload, source, output, steps=steps,
+                               precision=offload_precision, model=model,
+                               output_rms=output_rms, seed=seed,
+                               guidance=guidance, resume=resume, dry_run=dry_run,
+                               timeout_seconds=timeout_seconds,
+                               prevent_sleep=sr.get("prevent_sleep_during_job", True)
+                               if prevent_sleep_override is None else prevent_sleep_override)
     model_root = Path(config["model_root"]) / "audiosr"
-    if not (model_root / model / "ddpm.xml").is_file():
+    upstream_gpu = sr["backend"] == "upstream-pytorch"
+    if not upstream_gpu and not (model_root / model / "ddpm.xml").is_file():
         raise FileNotFoundError(model_root / model / "ddpm.xml")
     ffmpeg_bin = Path(config.get("ffmpeg_bin", ""))
-    if not (ffmpeg_bin / "ffmpeg.exe").is_file():
-        raise FileNotFoundError(ffmpeg_bin / "ffmpeg.exe")
-    openvino_python = Path(sr["openvino_python"])
-    status = _python_status(openvino_python)
+    ffmpeg_name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+    if not (ffmpeg_bin / ffmpeg_name).is_file():
+        raise FileNotFoundError(ffmpeg_bin / ffmpeg_name)
+    runtime_python = Path(sr.get("pytorch_python", "")) if upstream_gpu else Path(sr["openvino_python"])
+    status = _python_status(runtime_python)
+    bounded_dml = upstream_gpu and sr.get("device") == "DML"
+    bounded_window = sr.get("bounded_dml_window_seconds", "1.28")
+    if bounded_dml and bounded_window not in ("1.28", "2.56", "5.12"):
+        raise ValueError("Invalid bounded DirectML window size")
     command = [
-        str(openvino_python), str(Path(__file__).with_name("audio_sr_runner.py")),
+        str(runtime_python), str(_audio_sr_file(
+            "linux_dml_backend.py" if bounded_dml else
+            "audio_sr_upstream_runner.py" if upstream_gpu else "audio_sr_runner.py")),
         str(source), str(output), "--models", str(model_root),
         "--model-variant", model,
         "--device", sr.get("device", "CPU"),
@@ -385,12 +437,40 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
         "--guidance", str(guidance),
         "--seed", str(seed),
         "--output-rms", output_rms,
-        "--vocoder-backend", sr["backend"],
-        "--window-seconds", sr.get("window_seconds", "auto"),
+        "--vocoder-backend", "openvino" if upstream_gpu else sr["backend"],
+        "--window-seconds", bounded_window if bounded_dml else sr.get("window_seconds", "auto"),
     ]
+    if bounded_dml:
+        command.extend(("--precision", sr.get("bounded_dml_precision", "fp32"),
+                        "--conditioning-resampler",
+                        sr.get("conditioning_resampler", "exact-rate-soxr")))
+        if sr.get("cross_channel_group_experimental", False):
+            command.append("--cross-channel-group")
+    if upstream_gpu:
+        if os.name == "nt":
+            raise ValueError("The upstream PyTorch GPU backend currently supports Linux only")
+        if sr.get("device") not in ("CUDA", "ROCM", "DML"):
+            raise ValueError("Upstream PyTorch GPU device must be CUDA, ROCM, or DML")
+        if resume and not bounded_dml:
+            raise ValueError("Upstream PyTorch GPU jobs do not yet support resume")
+        checkpoint = (sr.get("pytorch_speech_checkpoint") if model == "speech"
+                      else sr.get("pytorch_checkpoint"))
+        if model == "speech" and not checkpoint:
+            raise ValueError("Speech requires a separate upstream PyTorch Speech checkpoint")
+        if checkpoint:
+            if not Path(checkpoint).is_file():
+                raise FileNotFoundError(checkpoint)
+            command.extend(("--checkpoint", str(checkpoint)))
+        if bounded_dml and model != "basic":
+            raise ValueError("Bounded WSL DirectML currently supports Basic; select OpenVINO CPU for Speech")
+        command.append("--require-gpu")
+    elif sr.get("require_gpu", False):
+        command.append("--require-gpu")
     if experimental_silence_bypass:
+        if upstream_gpu:
+            raise ValueError("Experimental silence bypass is unavailable with the upstream GPU backend")
         command.append("--experimental-silence-bypass")
-    if sr.get("low_memory", True):
+    if not upstream_gpu and sr.get("low_memory", True):
         command.append("--low-memory")
     diffusion_gpu_fallback_reason = None
     conditioner_gpu_fallback_reason = None
@@ -398,9 +478,9 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
         diffusion_python = Path(sr.get("ddpm_directml_python", ""))
         diffusion_model_dir = Path(sr.get("ddpm_directml_model_dir", ""))
         diffusion_precision = sr.get("ddpm_directml_precision", "fp16")
-        worker = Path(__file__).with_name("audio_sr_directml_ddim_worker.py")
-        helper = Path(__file__).with_name("audio_sr_ddpm_directml_probe.py")
-        fp32_helper = Path(__file__).with_name("audio_sr_fp32_ddpm_probe.py")
+        worker = _audio_sr_file("audio_sr_directml_ddim_worker.py")
+        helper = _audio_sr_file("audio_sr_ddpm_directml_probe.py")
+        fp32_helper = _audio_sr_file("audio_sr_fp32_ddpm_probe.py")
         if not diffusion_python.is_file():
             diffusion_gpu_fallback_reason = "missing-runtime"
         elif diffusion_precision not in ("fp16", "fp32"):
@@ -421,7 +501,7 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
     if sr.get("conditioner_directml_experimental", False):
         conditioner_python = Path(sr.get("conditioner_directml_python", ""))
         conditioner_model = Path(sr.get("conditioner_directml_model", ""))
-        conditioner_worker = Path(__file__).with_name("audio_sr_directml_conditioner_worker.py")
+        conditioner_worker = _audio_sr_file("audio_sr_directml_conditioner_worker.py")
         if not conditioner_python.is_file():
             conditioner_gpu_fallback_reason = "missing-runtime"
         elif not conditioner_worker.is_file():
@@ -463,8 +543,8 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
                     command.append("--vocoder-parallel-cpu-gpu")
         if sr.get("gpu_vae_experimental", False):
             gpu_vae_python = Path(sr.get("directml_python", ""))
-            gpu_vae_worker = Path(__file__).with_name("audio_sr_gpu_vae_trial.py")
-            gpu_vae_module = Path(__file__).with_name("audio_sr_gpu_vae.py")
+            gpu_vae_worker = _audio_sr_file("audio_sr_gpu_vae_trial.py")
+            gpu_vae_module = _audio_sr_file("audio_sr_gpu_vae.py")
             audiosr_package = pytorch_python.parent.parent / "Lib" / "site-packages" / "audiosr"
             if not gpu_vae_python.is_file() or not gpu_vae_worker.is_file() \
                     or not gpu_vae_module.is_file() or not audiosr_package.is_dir():
@@ -500,7 +580,7 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
                 print("bridge=short-tail-unavailable reason=missing-fp32-gpu-stage "
                       "fallback=normal-window", flush=True)
     if sr.get("gpu_stage_reuse_experimental", False):
-        batch_worker = Path(__file__).with_name("audio_sr_gpu_stage_batch_worker.py")
+        batch_worker = _audio_sr_file("audio_sr_gpu_stage_batch_worker.py")
         if (sr.get("ddpm_directml_precision") == "fp32" and batch_worker.is_file()
                 and "--experimental-ddpm-directml-python" in command
                 and "--experimental-conditioner-directml-python" in command):
@@ -521,8 +601,8 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
             print("bridge=gpu-stage-reuse-unavailable reason=missing-fp32-stage "
                   "fallback=normal-window", flush=True)
     if sr.get("grouped_gpu_tail_experimental", False):
-        vae_worker = Path(__file__).with_name("audio_sr_vae_window_reuse_trial.py")
-        vocoder_worker = Path(__file__).with_name("audio_sr_vocoder_window_reuse_trial.py")
+        vae_worker = _audio_sr_file("audio_sr_vae_window_reuse_trial.py")
+        vocoder_worker = _audio_sr_file("audio_sr_vocoder_window_reuse_trial.py")
         if ("--experimental-gpu-stage-reuse" in command
                 and "--experimental-gpu-vae-python" in command
                 and "--vocoder-gpu-python" in command
@@ -558,7 +638,7 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
                           "note": "No audio processing started"}, indent=2))
         return 0
     if not status["runnable"]:
-        raise RuntimeError(f"OpenVINO Python environment is not runnable: {status}")
+        raise RuntimeError(f"AudioSR Python environment is not runnable: {status}")
     if gpu_fallback_reason:
         print(f"bridge=vocoder-gpu-unavailable reason={gpu_fallback_reason} "
               "fallback=cpu", flush=True)
@@ -582,18 +662,27 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
     print(f"bridge=super-resolve backend={sr['backend']} input={source} output={output}", flush=True)
     environment = os.environ.copy()
     environment["PATH"] = str(ffmpeg_bin) + os.pathsep + environment.get("PATH", "")
+    # Child GPU workers run from the effect directory in source checkouts,
+    # while shared helpers such as awake_clock live beside this launcher.
+    shared_module_dir = str(Path(__file__).resolve().parent)
+    environment["PYTHONPATH"] = shared_module_dir + os.pathsep + environment.get("PYTHONPATH", "")
     root = plugin_job_root(output, configured_job_root)
-    if root is None:
+    def launch() -> int:
+        if upstream_gpu and not bounded_dml:
+            return _run_monitored(command, timeout_seconds, environment=environment,
+                                  chunk_timeout_seconds=chunk_timeout_seconds)
         return _run_with_recovery(command, output, environment, timeout_seconds,
                                   chunk_timeout_seconds)
+
+    if root is None:
+        return launch()
     with job_lock(output.parent) as acquired:
         if not acquired:
             raise RuntimeError("This AudioSR job is already running in another process")
         if retention_days:
             prune_expired_jobs(root, retention_days, keep=output.parent)
         began = awake_seconds()
-        result = _run_with_recovery(command, output, environment, timeout_seconds,
-                                    chunk_timeout_seconds)
+        result = launch()
         if result == 0 and output.is_file() and not resume:
             try:
                 row = record_success(Path(__file__).with_name(HISTORY_NAME),
@@ -621,6 +710,8 @@ def main() -> int:
     parser.add_argument("--steps", type=int, help="Override DDIM steps for this run")
     parser.add_argument("--precision", choices=("fp16", "fp32"),
                         help="Use a registered DirectML diffusion model for this job")
+    parser.add_argument("--prevent-sleep-during-job", choices=("on", "off"),
+                        help="Override the per-job system sleep guard")
     parser.add_argument("--model", choices=("basic", "speech"), default="basic")
     parser.add_argument("--output-rms", choices=("off", "intel-per-channel"),
                         help="Match source RMS per channel and window, as in Intel AudioSR")
@@ -641,11 +732,23 @@ def main() -> int:
     if args.command == "super-resolve":
         if not args.input or not args.output:
             parser.error("super-resolve requires --input and --output")
-        return super_resolve(config, args.input, args.output, args.resume,
-                             args.dry_run, args.steps, args.threads,
-                             args.overall_timeout_seconds, args.chunk_timeout_seconds,
-                             args.precision, args.experimental_silence_bypass, args.model,
-                             args.output_rms, args.seed, args.guidance)
+        sr = config.get("super_resolution", {})
+        enabled = (args.prevent_sleep_during_job == "on" if args.prevent_sleep_during_job
+                   is not None else sr.get("prevent_sleep_during_job", True))
+        hours = sr.get("max_job_duration_hours", 12)
+        if not isinstance(enabled, bool) or isinstance(hours, bool) or not isinstance(hours, (int, float)) or not 0 < hours <= 168:
+            raise ValueError("prevent_sleep_during_job must be boolean and max_job_duration_hours must be 0..168")
+        deadline = hours * 3600
+        if args.overall_timeout_seconds is not None:
+            deadline = min(deadline, args.overall_timeout_seconds)
+        outcome = {}
+        with hold_job_awake(args.output.parent.name, enabled, hours, outcome):
+            outcome["code"] = super_resolve(config, args.input, args.output, args.resume,
+                                            args.dry_run, args.steps, args.threads,
+                                            deadline, args.chunk_timeout_seconds,
+                                            args.precision, args.experimental_silence_bypass, args.model,
+                                            args.output_rms, args.seed, args.guidance, enabled)
+            return outcome["code"]
 
     raise NotImplementedError(
         f"{args.command} backend is staged next; the command contract is reserved."

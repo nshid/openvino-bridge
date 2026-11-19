@@ -34,9 +34,7 @@ function resolveSteps(settings) {
 
 function validateSettings(settings) {
     resolveSteps(settings);
-    if (settings.normalizeRms !== "on" && settings.normalizeRms !== "off") {
-        throw new Error("Choose whether to normalize output RMS.");
-    }
+    rmsOption(settings);
     if (!Number.isInteger(Number(settings.seed)) || Number(settings.seed) < 0
         || Number(settings.seed) > 2147483647) {
         throw new Error("Seed must be a whole number from 0 to 2147483647.");
@@ -45,6 +43,13 @@ function validateSettings(settings) {
         || Number(settings.guidance) > 10) {
         throw new Error("Guidance scale must be between 1 and 10.");
     }
+}
+
+function rmsOption(settings) {
+    if (typeof settings.matchSourceRmsV2 !== "boolean") {
+        throw new Error("Choose whether to match output RMS to the source.");
+    }
+    return settings.matchSourceRmsV2 ? "on" : "off";
 }
 
 function selectedRange(selection) {
@@ -292,18 +297,25 @@ function createEta(steps, estimatedTotal, now, historySeconds, coldSeconds) {
 
 function nativeLibrary() {
     const lib = Native.open("openvino_bridge_native");
-    if (!lib) throw new Error("OpenVINO Bridge DLL is missing. Reinstall the extension.");
+    if (!lib) throw new Error("OpenVINO Bridge native library is missing. Reinstall the extension.");
     return lib;
 }
 
 function invoke(lib, name, args) { return lib.dispatch(name, args); }
 
 function pathJoin(dir, name) {
-    return String(dir).replace(/[\\/]+$/, "") + "\\" + name;
+    const root = String(dir);
+    const separator = /^[A-Za-z]:[\\/]/.test(root) || root.includes("\\") ? "\\" : "/";
+    return root.replace(/[\\/]+$/, "") + separator + name;
 }
 
 function precisionChoices(sr) {
     const choices = [];
+    if (sr && sr.backend === "upstream-pytorch" && sr.device === "DML") {
+        return [{ token: "fp32", name: "FP32" },
+                { token: "fp16", name: "FP16 (experimental)" },
+                { token: "auto", name: "Default (FP32)" }];
+    }
     if (!sr || !sr.ddpm_directml_experimental) {
         return [{ token: "auto", name: "Default" }];
     }
@@ -317,9 +329,14 @@ function precisionChoices(sr) {
     return choices;
 }
 
-function modelChoices(_sr) {
-    return [{ token: "basic", name: "Basic" },
-            { token: "speech", name: "Speech" }];
+function modelChoices(sr) {
+    const choices = [{ token: "basic", name: "Basic" }];
+    if (!sr || sr.backend !== "upstream-pytorch" ||
+        (sr.device !== "DML" && sr.pytorch_speech_checkpoint) ||
+        (sr.wsl_windows_bridge && sr.wsl_windows_bridge.enabled === true)) {
+        choices.push({ token: "speech", name: "Speech" });
+    }
+    return choices;
 }
 
 function dialogPrecisionChoices() {
@@ -347,7 +364,7 @@ function runWithCompatibleResume(previousJob, freshJob, runJob, readLastLog, onF
         }
         // The Python runner compares the full checkpoint identity, including
         // model window and backend. Do not retry actual inference failures.
-        if (!/RuntimeError: Checkpoint settings\/input do not match this run:/.test(log)) {
+        if (!/RuntimeError: Checkpoint settings\/input do not match this run:|ValueError: Existing bounded job differs/.test(log)) {
             throw reason;
         }
         onFallback();
@@ -358,7 +375,10 @@ function runWithCompatibleResume(previousJob, freshJob, runJob, readLastLog, onF
 exports.createEffect = function () {
     let lib = null;
     let fraction = 0.02;
+    let boundedDml = false;
+    let preventSleep = true;
     let running = false;
+    let upstreamRunning = false;
     let eta = null;
     return {
         parameters: function () {
@@ -376,9 +396,9 @@ exports.createEffect = function () {
                 { id: "modelV2", name: "Model", type: "enum", defaultValue: "basic", choices: models,
                   description: "Basic: general audio. Speech: voice." },
                 { id: "preset", name: "Processing preset", type: "enum", defaultValue: "listening",
-                  description: "Diffusion steps (1–100).",
+                  description: "Diffusion steps: 2 checks operation only; use 50 for listening quality.",
                   choices: [
-                      { token: "compatibility", name: "Compat (2)" },
+                      { token: "compatibility", name: "Quick test (2)" },
                       { token: "preview", name: "Preview (20)" },
                       { token: "listening", name: "Listening (50)" },
                       { token: "extended", name: "Extended (75)" },
@@ -389,15 +409,15 @@ exports.createEffect = function () {
                   description: "Custom preset only: 1–100." },
                 { id: "precision", name: "Diffusion quality", type: "enum",
                   defaultValue: precisions[0].token, choices: precisions,
-                  description: "Basic: FP32 or FP16. Speech uses CPU." },
-                { id: "normalizeRms", name: "Normalize output RMS", type: "enum",
-                  defaultValue: "on", choices: [{ token: "on", name: "On" },
-                                                { token: "off", name: "Off" }],
-                  description: "Match source level per channel and window." },
+                  description: "Basic: FP32 or FP16 where installed." },
+                { id: "matchSourceRmsV2", name: "Match source RMS", type: "bool",
+                  defaultValue: true, description: "Per channel, before crossfade." },
                 { id: "seed", name: "Seed", type: "double", defaultValue: 42, step: 1,
                   description: "Same seed reproduces a run." },
                 { id: "guidance", name: "Guidance scale", type: "double", defaultValue: 3.5, step: 0.1,
-                  description: "1–10; Intel default is 3.5." }
+                  description: "1–10; Intel default is 3.5." },
+                { id: "preventSystemSleep", name: "Prevent system sleep", type: "bool",
+                  defaultValue: true, description: "Keep the computer awake during this job." }
             ];
         },
         validate: function (settings) {
@@ -413,6 +433,9 @@ exports.createEffect = function () {
             const root = invoke(lib, "bundle_root", []);
             const configPath = pathJoin(root, "bridge_config.json");
             const config = JSON.parse(invoke(lib, "read_text", [configPath]));
+            preventSleep = settings.preventSystemSleep !== false;
+            upstreamRunning = config.super_resolution.backend === "upstream-pytorch";
+            boundedDml = upstreamRunning && config.super_resolution.device === "DML";
             const precisions = precisionChoices(config.super_resolution);
             const model = settings.modelV2 || "basic";
             if (!modelChoices(config.super_resolution).some(function (choice) { return choice.token === model; })) {
@@ -470,7 +493,9 @@ exports.createEffect = function () {
             running = true;
             fraction = 0.08;
             const threads = invoke(lib, "safe_threads", []);
-            const windowSeconds = precision === "fp32" ? 5.12 : 10.24;
+            const windowSeconds = boundedDml
+                ? Number(config.super_resolution.bounded_dml_window_seconds || 1.28)
+                : precision === "fp32" ? 5.12 : 10.24;
             const estimatedTotal = estimatedChunkCount(end - start, channels, windowSeconds);
             const etaQuery = {
                 precision: precision === "auto" ? "cpu" : precision,
@@ -496,8 +521,10 @@ exports.createEffect = function () {
                 const args = [python, pathJoin(root, "ov_bridge.py"), configPath,
                               inputPath, outputPath, lastLogPath, steps, threads, chunkTimeout,
                               resume ? 1 : 0];
-                args.push(precision, model, settings.normalizeRms,
-                          Number(settings.seed), Number(settings.guidance));
+                args.push(precision, model, rmsOption(settings),
+                          Number(settings.seed), Number(settings.guidance),
+                          preventSleep ? 1 : 0,
+                          Number(config.super_resolution.max_job_duration_hours || 12));
                 return lib.dispatchWorker("run", args);
             }
             return runWithCompatibleResume(previous, jobDir, runJob,
@@ -543,6 +570,14 @@ exports.createEffect = function () {
                 running = false;
                 const detail = String(reason);
                 if (/timed out|failed \(exit 12[456]\)/i.test(detail)) {
+                    if (upstreamRunning) {
+                        if (boundedDml) {
+                            throw new Error("AudioSR stopped during bounded GPU processing. " +
+                                            "Saved stage checkpoints can resume with the same selection. " + detail);
+                        }
+                        throw new Error("AudioSR stopped while loading or processing on the GPU. " +
+                                        "This backend has no resumable checkpoints; check the job log and GPU memory before retrying. " + detail);
+                    }
                     throw new Error("AudioSR stopped a stalled or overlong chunk; checkpoints were kept. " +
                                     "Run the same selection and steps again to resume. " + detail);
                 }
@@ -568,7 +603,14 @@ exports.createEffect = function () {
                                    tiles ? Number(tiles[3]) : undefined,
                                    memory ? Number(memory[1]) : undefined,
                                    memory ? Number(memory[2]) : undefined);
-            if (!task.report(fraction, eta.text())) {
+            const sleepStarting = /bridge=job-power.*event=(wsl_launch|startup_wait)/.test(line);
+            const status = sleepStarting ? "Starting Windows sleep protection..."
+                : boundedDml ? "Processing on GPU..."
+                : upstreamRunning && /stage=upstream-model-load-start/.test(line)
+                    ? "Loading AudioSR model..." : eta.text();
+            const sleepStatus = preventSleep && !sleepStarting
+                ? " Preventing sleep while AudioSR is running." : "";
+            if (!task.report(fraction, status + sleepStatus)) {
                 invoke(lib, "cancel", []);
                 running = false;
             }
