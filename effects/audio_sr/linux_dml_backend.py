@@ -113,6 +113,14 @@ def atomic_npz(path: Path, **arrays) -> None:
     os.replace(temporary, path)
 
 
+def atomic_npy(path: Path, array: np.ndarray) -> None:
+    """Leave an existing checkpoint intact if a write is interrupted."""
+    temporary = path.with_name(path.name + ".tmp")
+    with temporary.open("wb") as stream:
+        np.save(stream, array, allow_pickle=False)
+    os.replace(temporary, path)
+
+
 def checkpoint_weights(checkpoint: Path, prefix: str) -> dict:
     import torch
     packed = torch.load(checkpoint, map_location="cpu", mmap=True,
@@ -279,7 +287,7 @@ def diffuse_group(args) -> None:
                 print(f"stage=ddim-step channel={channel} window={window} step={step}/{args.steps} "
                       f"seconds={time.monotonic()-started:.2f}", flush=True)
                 guard(args, f"ddim-window-{window}-step-{step}")
-        np.save(folder / "latent.npy", sample.numpy(), allow_pickle=False)
+        atomic_npy(folder / "latent.npy", sample.numpy())
         print(f"stage=ddim-window-complete window={window}", flush=True)
 
 
@@ -380,10 +388,14 @@ def vocoder_group(args) -> None:
     model.load_state_dict(checkpoint_weights(args.checkpoint,
                           "first_stage_model.vocoder."), strict=True)
     gc.collect()
+    print(f"stage=vocoder-weights-ready backend={backend} "
+          f"seconds={time.monotonic()-load_started:.2f}", flush=True)
     print(f"stage=vocoder-model-transfer-start backend={backend}", flush=True)
+    transfer_started = time.monotonic()
     model = model.to(device)
     print(f"stage=vocoder-model-ready backend={backend} "
-          f"seconds={time.monotonic()-load_started:.2f}", flush=True)
+          f"seconds={time.monotonic()-load_started:.2f} "
+          f"transfer_seconds={time.monotonic()-transfer_started:.2f}", flush=True)
     guard(args, "vocoder-ready")
     new_tiles = 0
     tile_budget = getattr(args, "vocoder_tiles_per_worker", 0)
@@ -538,7 +550,7 @@ def finish_group(args) -> None:
               f"output_peak={np.max(np.abs(result)):.7g}", flush=True)
         if not np.isfinite(result).all():
             raise ValueError(f"Invalid final waveform for window {index}")
-        np.save(folder / "result.npy", result, allow_pickle=False)
+        atomic_npy(folder / "result.npy", result)
         print(f"stage=finished window={index}", flush=True)
 
 
@@ -838,9 +850,9 @@ def run(args) -> None:
                 padded = np.zeros(samples, dtype=np.float32)
                 padded[:window.valid] = channels[channel, window.start:window.start + window.valid]
                 if not np.any(padded):
-                    np.save(folder / "result.npy", padded, allow_pickle=False)
+                    atomic_npy(folder / "result.npy", padded)
                     continue
-                np.save(folder / "source.npy", padded, allow_pickle=False)
+                atomic_npy(folder / "source.npy", padded)
                 active.append((channel, window.index))
             for stage in STAGE_FILES:
                 if active:

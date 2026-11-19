@@ -16,6 +16,16 @@ import linux_dml_backend as backend
 
 
 class BoundedBackendTests(unittest.TestCase):
+    def test_atomic_result_preserves_previous_checkpoint_if_replace_fails(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            path = Path(temporary) / "result.npy"
+            original = np.array([0.25, -0.5], dtype=np.float32)
+            backend.atomic_npy(path, original)
+            with patch.object(backend.os, "replace", side_effect=OSError("interrupted")):
+                with self.assertRaisesRegex(OSError, "interrupted"):
+                    backend.atomic_npy(path, np.array([0.75], dtype=np.float32))
+            np.testing.assert_array_equal(np.load(path, allow_pickle=False), original)
+
     def test_vocoder_schedules_fresh_gpu_worker_after_saved_tiles(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
             work = Path(temporary)

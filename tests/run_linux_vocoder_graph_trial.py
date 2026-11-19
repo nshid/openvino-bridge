@@ -25,7 +25,8 @@ def main() -> None:
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--saved-window", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
-    parser.add_argument("--tiles-per-worker", type=int, choices=(1, 2, 3), default=2)
+    parser.add_argument("--tiles-per-worker", type=int, choices=(0, 1, 2, 3), default=2,
+                        help="0 keeps one model resident for all four tiles")
     args = parser.parse_args()
     if args.output_dir.exists():
         parser.error("Use a fresh output directory")
