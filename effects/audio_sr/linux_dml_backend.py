@@ -385,6 +385,8 @@ def vocoder_group(args) -> None:
     print(f"stage=vocoder-model-ready backend={backend} "
           f"seconds={time.monotonic()-load_started:.2f}", flush=True)
     guard(args, "vocoder-ready")
+    new_tiles = 0
+    tile_budget = getattr(args, "vocoder_tiles_per_worker", 0)
     for window, folder in pending:
         with np.load(folder / "decoded.npz", allow_pickle=False) as packed:
             mel = packed["decoded"].copy()
@@ -429,18 +431,29 @@ def vocoder_group(args) -> None:
             pieces.append(trimmed)
             if frames > 128:
                 atomic_npz(tile_path, waveform=trimmed)
+                new_tiles += 1
             del wave, tile
             gc.collect()
             print(f"stage=vocoder-tile-complete window={window} start={start} "
                   f"context={start-begin},{stop-end}", flush=True)
             guard(args, f"vocoder-window-{window}-tile-{start}")
+            if tile_budget and new_tiles >= tile_budget and end < frames:
+                print(f"stage=vocoder-worker-budget saved_tiles={new_tiles} "
+                      f"window={window} next_frame={end}", flush=True)
+                return
         result = np.concatenate(pieces, axis=-1)
         if result.shape != (1, 1, samples):
             raise ValueError(f"Invalid vocoder output in window {window}")
         atomic_npz(folder / "vocoder.npz", waveform=result.astype(np.float32))
+        if frames == 128:
+            new_tiles += 1
         print(f"stage=vocoder-window-complete window={window} "
               f"backend={backend} seconds={time.monotonic()-started:.2f}", flush=True)
         guard(args, f"vocoder-window-{window}")
+        if tile_budget and new_tiles >= tile_budget:
+            print(f"stage=vocoder-worker-budget saved_tiles={new_tiles} "
+                  f"window={window} next_window=1", flush=True)
+            return
 
 
 def stage_worker(args) -> None:
@@ -672,9 +685,16 @@ def _run_stage(args, stage: str, items: list[tuple[int, int]], work: Path,
         return process.returncode
 
     gpu_command = command + (["--vocoder-device", "directml"] if stage == "vocoder" else [])
+    if stage == "vocoder" and getattr(args, "vocoder_tiles_per_worker", 0):
+        gpu_command.extend(("--vocoder-tiles-per-worker",
+                            str(args.vocoder_tiles_per_worker)))
     retries = 0
+    scheduled_restarts = 0
+    max_scheduled_restarts = len(items) * max(1, window_frames(args) // 128)
     while True:
         prior_tiles = sum(len(list(folder.glob("vocoder_tile_*.npz")))
+                          for folder in folders_for_group) if stage == "vocoder" else 0
+        prior_ready = sum(_stage_ready(folder, stage, window_frames(args))
                           for folder in folders_for_group) if stage == "vocoder" else 0
         log_offset = log_path.stat().st_size if log_path.exists() else 0
         try:
@@ -685,13 +705,24 @@ def _run_stage(args, stage: str, items: list[tuple[int, int]], work: Path,
             returncode = 124
         all_ready = all(_stage_ready(folder, stage, window_frames(args))
                         for folder in folders_for_group)
-        if stage != "vocoder" or all_ready or returncode == 0 or retries >= 3:
+        if stage != "vocoder" or all_ready:
+            break
+        current_tiles = sum(len(list(folder.glob("vocoder_tile_*.npz")))
+                            for folder in folders_for_group)
+        current_ready = sum(_stage_ready(folder, stage, window_frames(args))
+                            for folder in folders_for_group)
+        if (returncode == 0 and getattr(args, "vocoder_tiles_per_worker", 0)
+                and current_tiles + current_ready > prior_tiles + prior_ready
+                and scheduled_restarts < max_scheduled_restarts):
+            scheduled_restarts += 1
+            print(f"stage=vocoder-worker-restart count={scheduled_restarts} "
+                  f"saved_tiles={current_tiles} ready_windows={current_ready}", flush=True)
+            continue
+        if returncode == 0 or retries >= 3:
             break
         with log_path.open("rb") as stream:
             stream.seek(log_offset)
             attempt_log = stream.read().decode("utf-8", errors="replace")
-        current_tiles = sum(len(list(folder.glob("vocoder_tile_*.npz")))
-                            for folder in folders_for_group)
         if ("There is not enough GPU video memory available" not in attempt_log
                 or current_tiles <= prior_tiles):
             break
@@ -887,6 +918,8 @@ def main() -> None:
     parser.add_argument("--vocoder-backend")
     parser.add_argument("--vocoder-device", choices=("directml", "cpu"),
                         default="directml", help=argparse.SUPPRESS)
+    parser.add_argument("--vocoder-tiles-per-worker", type=int, default=0,
+                        help="Restart the DirectML vocoder after this many saved 128-frame tiles")
     parser.add_argument("--require-gpu-vocoder", action="store_true",
                         help="Fail an isolated trial if the GPU vocoder cannot finish")
     parser.add_argument("--keep-stage-artifacts", action="store_true",
@@ -905,6 +938,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.threads < 1 or not 0 <= args.seed <= 2147483647:
         parser.error("Invalid threads or seed")
+    if not 0 <= args.vocoder_tiles_per_worker <= 4:
+        parser.error("Vocoder tiles per worker must be between 0 and 4")
     if args.worker:
         if not args.work_dir or not (args.items or (args.channel is not None and args.indices)) \
                 or not args.checkpoint or args.parent_pid is None:

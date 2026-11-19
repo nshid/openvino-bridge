@@ -180,6 +180,16 @@ The RX 550 vocoder needed checkpointed retries for both previews, and WSL
 startup was inconsistent during the trials. A full 100-step Linux song was
 therefore not started as part of this validation.
 
+A later isolated vocoder trial used the first 512 mel frames from a saved
+100-step Linux window. The GPU processed the same four 128-frame tiles in two
+fresh workers, two tiles per worker. The assembled 5.12-second waveform matched
+the corresponding prefix of the saved vocoder output exactly: relative RMSE
+0 and maximum absolute difference 0. The vocoder stage took 267 seconds on
+the RX 550. This validates the worker boundary and unchanged tile output,
+not the speed or stability of an entire AudioSR job. The production WSL route
+now defaults to two tiles per worker; `tests/run_linux_vocoder_graph_trial.py`
+and its PowerShell wrapper reproduce the isolated comparison.
+
 The isolated runner is `tests/run_linux_window_parity_trial.py`. The Windows
 power-guarded wrappers `tests/run_audio_sr_linux_case.ps1` and
 `tests/run_audio_sr_linux_matrix.ps1` can write trial outputs and logs to

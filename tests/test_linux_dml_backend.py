@@ -16,6 +16,62 @@ import linux_dml_backend as backend
 
 
 class BoundedBackendTests(unittest.TestCase):
+    def test_vocoder_schedules_fresh_gpu_worker_after_saved_tiles(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            work = Path(temporary)
+            folder = work / "channel_00_window_00000"
+            folder.mkdir()
+            args = SimpleNamespace(checkpoint=work / "basic.ckpt", steps=20,
+                                   guidance=2.6, seed=42, threads=2,
+                                   windows_per_channel=1, precision="fp32",
+                                   window_seconds="5.12", min_running_free_gib=0,
+                                   vocoder_tiles_per_worker=2,
+                                   require_gpu_vocoder=True)
+            launches = []
+
+            def launch(command, **_kwargs):
+                self.assertEqual(command[command.index("--vocoder-tiles-per-worker") + 1],
+                                 "2")
+                launches.append(1)
+                if len(launches) == 1:
+                    for index in range(2):
+                        backend.atomic_npz(folder / f"vocoder_tile_{index:03d}.npz",
+                                           waveform=np.zeros((1, 1, 61440), np.float32))
+                else:
+                    for index in range(2, 4):
+                        backend.atomic_npz(folder / f"vocoder_tile_{index:03d}.npz",
+                                           waveform=np.zeros((1, 1, 61440), np.float32))
+                    backend.atomic_npz(folder / "vocoder.npz",
+                                       waveform=np.zeros((1, 1, 512 * 480), np.float32))
+                return SimpleNamespace(poll=lambda: 0, returncode=0)
+
+            with patch.object(backend.subprocess, "Popen", side_effect=launch), \
+                 patch.object(backend.time, "sleep"):
+                backend._run_stage(args, "vocoder", [(0, 0)], work, 0, 1)
+            self.assertEqual(len(launches), 2)
+
+    def test_vocoder_budget_does_not_loop_without_progress(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
+            work = Path(temporary)
+            (work / "channel_00_window_00000").mkdir()
+            args = SimpleNamespace(checkpoint=work / "basic.ckpt", steps=20,
+                                   guidance=2.6, seed=42, threads=2,
+                                   windows_per_channel=1, precision="fp32",
+                                   window_seconds="5.12", min_running_free_gib=0,
+                                   vocoder_tiles_per_worker=2,
+                                   require_gpu_vocoder=True)
+            launches = []
+
+            def launch(_command, **_kwargs):
+                launches.append(1)
+                return SimpleNamespace(poll=lambda: 0, returncode=0)
+
+            with patch.object(backend.subprocess, "Popen", side_effect=launch), \
+                 patch.object(backend.time, "sleep"):
+                with self.assertRaisesRegex(RuntimeError, "vocoder failed"):
+                    backend._run_stage(args, "vocoder", [(0, 0)], work, 0, 1)
+            self.assertEqual(len(launches), 1)
+
     def test_vocoder_oom_restarts_worker_after_a_saved_tile(self):
         with tempfile.TemporaryDirectory(dir=Path(__file__).parent) as temporary:
             work = Path(temporary)

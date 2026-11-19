@@ -441,9 +441,13 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
         "--window-seconds", bounded_window if bounded_dml else sr.get("window_seconds", "auto"),
     ]
     if bounded_dml:
+        tiles_per_worker = int(sr.get("vocoder_tiles_per_worker", 2))
+        if not 0 <= tiles_per_worker <= 4:
+            raise ValueError("Vocoder tiles per worker must be between 0 and 4")
         command.extend(("--precision", sr.get("bounded_dml_precision", "fp32"),
                         "--conditioning-resampler",
-                        sr.get("conditioning_resampler", "exact-rate-soxr")))
+                         sr.get("conditioning_resampler", "exact-rate-soxr"),
+                         "--vocoder-tiles-per-worker", str(tiles_per_worker)))
         if sr.get("cross_channel_group_experimental", False):
             command.append("--cross-channel-group")
     if upstream_gpu:

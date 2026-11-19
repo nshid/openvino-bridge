@@ -7,6 +7,7 @@ param(
     [ValidateSet(2,20,50,100)][int]$Steps = 50,
     [double]$Guidance = 2.6,
     [ValidateSet('fp32','fp16')][string]$Precision = 'fp32',
+    [ValidateRange(0,4)][int]$VocoderTilesPerWorker = 2,
     [string]$Distro = 'Ubuntu-22.04',
     [string]$LinuxProject,
     [ValidateRange(600,7200)][int]$MaxTrialSeconds = 3600,
@@ -44,6 +45,7 @@ try {
         $LinuxPython "$wslProject/tests/run_linux_window_parity_trial.py" `
         --input $LinuxInput --window-seconds 5.12 --duration-seconds 5.12 `
         --steps $Steps --guidance $Guidance --precision $Precision `
+        --vocoder-tiles-per-worker $VocoderTilesPerWorker `
         --output-rms off --output $LinuxOutput $resumeArg $groupArg `
         *>&1 | Tee-Object -FilePath $log
     $status = $LASTEXITCODE

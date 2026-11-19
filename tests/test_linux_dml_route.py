@@ -40,6 +40,7 @@ class LinuxDmlRouteTests(unittest.TestCase):
             self.assertEqual(command[command.index("--window-seconds") + 1], "1.28")
             self.assertIn(str(checkpoint), command)
             self.assertEqual(command[command.index("--precision") + 1], "fp32")
+            self.assertEqual(command[command.index("--vocoder-tiles-per-worker") + 1], "2")
             self.assertNotIn("--cross-channel-group", command)
             config["super_resolution"]["cross_channel_group_experimental"] = True
             captured = io.StringIO()
@@ -62,6 +63,16 @@ class LinuxDmlRouteTests(unittest.TestCase):
             output = captured.getvalue()
             command = json.loads(output[output.index("{"):])["command"]
             self.assertEqual(command[command.index("--precision") + 1], "fp16")
+            config["super_resolution"]["vocoder_tiles_per_worker"] = 1
+            captured = io.StringIO()
+            with patch.object(ov_bridge, "os", SimpleNamespace(name="posix")), \
+                 patch.object(ov_bridge, "_python_status", return_value={"runnable": True}), \
+                 redirect_stdout(captured):
+                code = ov_bridge.super_resolve(config, source, root / "one-tile.wav",
+                                               resume=False, dry_run=True)
+            self.assertEqual(code, 0)
+            command = json.loads(captured.getvalue())["command"]
+            self.assertEqual(command[command.index("--vocoder-tiles-per-worker") + 1], "1")
 
 
 if __name__ == "__main__":

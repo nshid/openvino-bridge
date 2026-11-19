@@ -29,6 +29,8 @@ def main() -> None:
     parser.add_argument("--precision", choices=("fp32", "fp16"), default="fp32")
     parser.add_argument("--cross-channel-group", action="store_true",
                         help="Reuse each loaded GPU stage across stereo channels")
+    parser.add_argument("--vocoder-tiles-per-worker", type=int, choices=range(5),
+                        default=2, help="Restart the DirectML vocoder after this many tiles; 0 disables it")
     parser.add_argument("--output-rms", choices=("off", "intel-per-channel"),
                         default="intel-per-channel")
     parser.add_argument("--start-seconds", type=float, default=0)
@@ -84,6 +86,7 @@ def main() -> None:
                "--window-seconds", args.window_seconds, "--steps", str(args.steps),
                "--guidance", str(args.guidance), "--seed", "42", "--threads", "2",
                "--precision", args.precision, "--output-rms", args.output_rms,
+               "--vocoder-tiles-per-worker", str(args.vocoder_tiles_per_worker),
                "--require-gpu-vocoder"]
     if args.keep_stage_artifacts:
         command.append("--keep-stage-artifacts")
