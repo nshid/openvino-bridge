@@ -369,16 +369,25 @@ Omit `--backend` and `--device` on a later update to keep those values.
 
 The RX 550 completed Basic FP32 Audacity jobs with 5.12-second windows. A
 20-step stereo trial also completed in FP32 and FP16. The DirectML vocoder ran
- out of video memory after saving tiles. The bounded WSL route now starts a
- fresh DirectML vocoder worker after two saved 128-frame tiles by default;
- `super_resolution.vocoder_tiles_per_worker` accepts 1–4, or 0 for the former
- continuous-worker behavior. Saved tiles retain the same 64-frame context and
- final assembly. A real-mel 5.12-second trial finished with two workers and
- matched its saved reference exactly (zero sample difference). The supervisor
- also retries a worker after a video-memory error if it saved a new tile. A
- host kernel crash cannot be caught
-by the worker. The installer defaults new DML configurations to 5.12-second
-windows; smaller windows remain explicit options. Speech uses OpenVINO CPU.
+out of video memory after saving tiles. The bounded WSL route now starts a
+fresh DirectML vocoder worker after two saved 128-frame tiles by default;
+`super_resolution.vocoder_tiles_per_worker` accepts 1–4, or 0 for the former
+continuous-worker behavior. Saved tiles retain the same 64-frame context and
+final assembly. A real-mel 5.12-second trial finished with two workers and
+matched its saved reference exactly (zero sample difference). The supervisor
+also retries a worker after a video-memory error if it saved a new tile. A
+host kernel crash cannot be caught by the worker. The installer defaults new
+DML configurations to 5.12-second windows; smaller windows remain explicit
+options. Speech uses OpenVINO CPU.
+
+For a standalone full-song test from Windows PowerShell, use
+`tests/run_linux_full_song.ps1` with `-LinuxPython`, `-LinuxProject`, `-Config`,
+`-InputWav`, `-OutputWav`, and a fresh Windows `-LogPath`. It holds a Windows
+system-required power request during WSL startup and the job, then releases
+it on exit. The bridge holds its own request too. The default limit is 12
+hours. If the job times out or the host restarts, keep the same output path,
+choose a new log path, and pass `-Resume` to reuse completed checkpoints.
+The script's `-DryRun` checks routing without processing audio.
 
 To test in Audacity:
 
