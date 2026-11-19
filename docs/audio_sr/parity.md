@@ -165,6 +165,21 @@ finishing stage, had 0.0122% relative waveform RMSE over 10.14 seconds of
 stereo audio. Full-song Linux GPU and current CPU end-to-end runs remain to be
 verified on stable hardware.
 
+An isolated Linux OpenVINO CPU Basic check used a 0.5-second stereo excerpt,
+two DDIM steps, the standard 10.24-second CPU model window, and a 900-second
+job limit. On the two-core A6 test host, conditioner compilation took 104
+seconds and inference took 338 seconds. DDPM compiled and completed its first
+step before the job reached the limit. The bridge released the Windows sleep
+request on timeout. This check confirms that CPU inference starts, **not**
+that a complete CPU WAV is produced. The reusable harness is
+`tests/run_linux_cpu_smoke.py`; a faster host can run it with a longer bound.
+
+The 20-step FP32/FP16 previews establish close short-clip levels. They do not
+establish equal quality at 50 or 100 steps or stability over a full song.
+The RX 550 vocoder needed checkpointed retries for both previews, and WSL
+startup was inconsistent during the trials. A full 100-step Linux song was
+therefore not started as part of this validation.
+
 The isolated runner is `tests/run_linux_window_parity_trial.py`. The Windows
 power-guarded wrappers `tests/run_audio_sr_linux_case.ps1` and
 `tests/run_audio_sr_linux_matrix.ps1` can write trial outputs and logs to
