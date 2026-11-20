@@ -317,7 +317,7 @@ std::string resumableJob(const fs::path& fresh, int steps, int tileFrames,
 }
 int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
     if (cancelRequested.load()) return error(result, "AudioSR was cancelled");
-    if (n != 10 && n != 11 && n != 12 && n != 15 && n != 17)
+    if (n != 10 && n != 11 && n != 12 && n != 15 && n != 17 && n != 18)
         return error(result, "Invalid AudioSR run arguments", EXT_STATUS_INVALID_ARGUMENT);
     for (uint32_t i = 0; i < 6; ++i) if (!stringArg(a, n, i)) return error(result, "Invalid path", EXT_STATUS_INVALID_ARGUMENT);
     if (!numberArg(a, n, 6) || !numberArg(a, n, 7) || !numberArg(a, n, 8) || !numberArg(a, n, 9))
@@ -329,7 +329,8 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
         return error(result, "Invalid AudioSR precision", EXT_STATUS_INVALID_ARGUMENT);
     if (n >= 12 && (!stringArg(a, n, 11) ||
                     (std::string(a[11].as_string) != "basic" &&
-                     std::string(a[11].as_string) != "speech")))
+                     std::string(a[11].as_string) != "speech" &&
+                     std::string(a[11].as_string) != "noise")))
         return error(result, "Invalid Super Resolution model", EXT_STATUS_INVALID_ARGUMENT);
     if (n >= 15 && (!stringArg(a, n, 12) ||
                     (std::string(a[12].as_string) != "on" && std::string(a[12].as_string) != "off") ||
@@ -339,14 +340,21 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
                     std::floor(a[13].as_number) != a[13].as_number ||
                     a[14].as_number < 1 || a[14].as_number > 10))
         return error(result, "Invalid AudioSR level or sampling settings", EXT_STATUS_INVALID_ARGUMENT);
-    if (n == 17 && (!numberArg(a, n, 15) || !numberArg(a, n, 16)
+    if (n >= 17 && (!numberArg(a, n, 15) || !numberArg(a, n, 16)
         || (a[15].as_number != 0 && a[15].as_number != 1)
         || a[16].as_number <= 0 || a[16].as_number > 168))
         return error(result, "Invalid AudioSR sleep or maximum duration settings", EXT_STATUS_INVALID_ARGUMENT);
-    const double maxSeconds = (n == 17 ? a[16].as_number : 12.0) * 3600.0;
+    if (n == 18 && (!stringArg(a, n, 17) ||
+                    (std::string(a[17].as_string) != "CPU" &&
+                     std::string(a[17].as_string) != "GPU")))
+        return error(result, "Invalid noise suppression device", EXT_STATUS_INVALID_ARGUMENT);
+    const double maxSeconds = (n >= 17 ? a[16].as_number : 12.0) * 3600.0;
     const int steps = static_cast<int>(a[6].as_number), threads = static_cast<int>(a[7].as_number);
     const int chunkTimeout = static_cast<int>(a[8].as_number);
     const bool resume = a[9].as_number == 1;
+    const bool noise = n >= 12 && std::string(a[11].as_string) == "noise";
+    if (noise && (n != 18 || resume || steps != 1))
+        return error(result, "Invalid noise suppression run settings", EXT_STATUS_INVALID_ARGUMENT);
     if (steps < 1 || steps > 100 || threads < 1 || threads > 32 || chunkTimeout < 1 || chunkTimeout > 86400)
         return error(result, "Run settings out of range", EXT_STATUS_INVALID_ARGUMENT);
     const fs::path python = pathFromUtf8(a[0].as_string), script = pathFromUtf8(a[1].as_string);
@@ -359,7 +367,7 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
     bool waitFailed = false;
 #ifdef _WIN32
     std::wstring command = quote(python.wstring()) + L" " + quote(script.wstring()) + L" --config "
-        + quote(config.wstring()) + L" super-resolve --input " + quote(input.wstring())
+        + quote(config.wstring()) + (noise ? L" denoise --input " : L" super-resolve --input ") + quote(input.wstring())
         + L" --output " + quote(output.wstring()) + L" --steps " + std::to_wstring(steps)
         + L" --threads " + std::to_wstring(threads) + L" --chunk-timeout-seconds " + std::to_wstring(chunkTimeout)
         + (resume ? L" --resume" : L"")
@@ -370,8 +378,9 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
              ? L"intel-per-channel" : L"off")
              + L" --seed " + std::to_wstring(static_cast<int64_t>(a[13].as_number))
              + L" --guidance " + std::to_wstring(a[14].as_number) : L"")
-        + (n == 17 ? L" --prevent-sleep-during-job "
-             + std::wstring(a[15].as_number == 1 ? L"on" : L"off") : L"");
+        + (n >= 17 ? L" --prevent-sleep-during-job "
+             + std::wstring(a[15].as_number == 1 ? L"on" : L"off") : L"")
+        + (noise ? L" --device " + widen(a[17].as_string) : L"");
     std::vector<wchar_t> mutableCommand(command.begin(), command.end());
     mutableCommand.push_back(L'\0');
     SECURITY_ATTRIBUTES attributes{};
@@ -439,7 +448,7 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
 #else
     std::vector<std::string> words = {
         pathUtf8(python), pathUtf8(script), "--config", pathUtf8(config),
-        "super-resolve", "--input", pathUtf8(input), "--output", pathUtf8(output),
+        noise ? "denoise" : "super-resolve", "--input", pathUtf8(input), "--output", pathUtf8(output),
         "--steps", std::to_string(steps), "--threads", std::to_string(threads),
         "--chunk-timeout-seconds", std::to_string(chunkTimeout)
     };
@@ -454,10 +463,11 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
         words.emplace_back("--seed"); words.emplace_back(std::to_string(static_cast<int64_t>(a[13].as_number)));
         words.emplace_back("--guidance"); words.emplace_back(std::to_string(a[14].as_number));
     }
-    if (n == 17) {
+    if (n >= 17) {
         words.emplace_back("--prevent-sleep-during-job");
         words.emplace_back(a[15].as_number == 1 ? "on" : "off");
     }
+    if (noise) { words.emplace_back("--device"); words.emplace_back(a[17].as_string); }
     std::vector<char*> argv;
     for (auto& word : words) argv.push_back(word.data());
     argv.push_back(nullptr);

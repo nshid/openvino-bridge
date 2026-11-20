@@ -1,7 +1,8 @@
 # OpenVINO Bridge for Audacity 4
 
 An independent project bringing OpenVINO audio effects to Audacity 4 on Windows
-and Linux. AudioSR Super Resolution is the first working bridge effect. This
+and Linux. AudioSR Super Resolution is the first working bridge effect. A
+DeepFilterNet3 speech noise suppression adapter is under validation. This
 private repository is in development; installers will appear on
 [Releases](https://github.com/nshid/openvino-bridge/releases) after clean-machine
 testing. The project is not affiliated with Audacity, Intel, or AudioSR.
@@ -11,6 +12,7 @@ testing. The project is not affiliated with Audacity, Intel, or AudioSR.
 - [Effects and GPU support](#effects-and-gpu-support)
 - [Installation](#installation)
 - [Using AudioSR](#using-audiosr)
+- [Noise suppression](#noise-suppression)
 - [Validation and limitations](#validation-and-limitations)
 - [Documentation and development](#documentation-and-development)
 - [Support the project](#support-the-project)
@@ -22,7 +24,7 @@ testing. The project is not affiliated with Audacity, Intel, or AudioSR.
 | --- | --- | --- | --- | --- |
 | AudioSR Basic | Audacity 4 adapter working | Audacity 4 source build working; WSL 2 DirectML full-song CLI tested | DirectML on Windows and WSL 2; RX 550 tested | OpenVINO GPU route available |
 | AudioSR Speech | Audacity 4 adapter available | OpenVINO CPU source build available | GPU route not validated | OpenVINO GPU route available |
-| DeepFilterNet3 noise suppression | Next adapter target | Next adapter target | Pending | Pending |
+| DeepFilterNet3 noise suppression | CPU worker passed a short model run; Audacity adapter under test | Installer and adapter under test | CPU path available; AMD GPU path unavailable through OpenVINO | OpenVINO GPU route implemented; hardware validation pending |
 | HTDemucs music separation | Planned | Planned | Pending | Pending |
 | Whisper transcription | Planned | Planned | Pending | Pending |
 | Music generation | Planned | Planned | Pending | Pending |
@@ -64,6 +66,13 @@ See the [usage guide](docs/Usage.md) before processing a full song.
 The default-on sleep option holds a request only while the job runs. The display
 may still turn off. The local `bridge_config.json` controls the default and the
 maximum job duration; it does not permanently change the system power plan.
+
+## Noise suppression
+
+The DeepFilterNet3 speech noise suppression adapter adds a new track at the
+source sample rate. The CPU worker and native handoff passed short synthetic
+checks; speech listening and Audacity UI validation remain. See the
+[noise suppression guide](docs/noise_suppression.md) for models and setup.
 
 ## Validation and limitations
 

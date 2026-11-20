@@ -7,7 +7,7 @@ handling, and output validation.
 | Effect | Current work | Next validation |
 | --- | --- | --- |
 | AudioSR Basic and Speech | Audacity 4 adapter and Windows inference; Basic completed a 100-step full-song WSL DirectML CLI run with a positive listening review | Full-song Audacity effect run, native Linux GPU test, and clean installation |
-| DeepFilterNet3 noise suppression | OpenVINO model inventory added; Audacity 4 worker and adapter pending | Match Intel's model pipeline, validate a noisy speech fixture, then build the Audacity 4 adapter |
+| DeepFilterNet3 noise suppression | OpenVINO CPU worker completed a short synthetic inference; Audacity 4 adapter and Linux installer integration under test | Validate speech quality and the native Audacity effect on Windows and Linux; test Intel GPU hardware |
 | DenseUNet noise suppression | Short standalone CPU pilot in `effects/noise_suppression/` with patch/state and WAV tests | Keep as an isolated legacy comparison |
 | HTDemucs music separation | Asset inventory only | Standalone worker |
 | Whisper transcription | Asset inventory only | Standalone worker and label output |

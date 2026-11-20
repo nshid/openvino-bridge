@@ -2,9 +2,9 @@
   "uri": "muse://extensions/openvino-bridge",
   "type": "macros",
   "title": "OpenVINO Bridge",
-  "description": "Checkpointed AudioSR with bounded CPU vocoder tiles and automatic resume.",
+  "description": "OpenVINO audio restoration effects for Audacity 4.",
   "category": "audio",
-  "version": "0.2.17",
+  "version": "0.3.0",
   "apiversion": 2,
   "ui_context": "ProjectOpened",
   "actions": [],
@@ -17,6 +17,15 @@
         "vendor": "OpenVINO Bridge",
         "group": "effect",
         "script": "effects/super_resolution.js",
+        "factory": "createEffect"
+      },
+      {
+        "id": "openvino-bridge-noise-suppression",
+        "title": "OpenVINO Noise Suppression",
+        "description": "Reduce speech background noise with DeepFilterNet3 as a new track.",
+        "vendor": "OpenVINO Bridge",
+        "group": "effect",
+        "script": "effects/noise_suppression.js",
         "factory": "createEffect"
       }
     ]

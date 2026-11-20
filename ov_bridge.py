@@ -22,6 +22,9 @@ import time
 _SOURCE_AUDIO_SR = Path(__file__).resolve().parent / "effects" / "audio_sr"
 if _SOURCE_AUDIO_SR.is_dir():
     sys.path.insert(0, str(_SOURCE_AUDIO_SR))
+_SOURCE_NOISE_SUPPRESSION = Path(__file__).resolve().parent / "effects" / "noise_suppression"
+if _SOURCE_NOISE_SUPPRESSION.is_dir():
+    sys.path.insert(0, str(_SOURCE_NOISE_SUPPRESSION))
 
 from awake_clock import seconds as awake_seconds
 from audio_sr_eta_history import HISTORY_NAME, record_success
@@ -716,7 +719,9 @@ def main() -> int:
                         help="Use a registered DirectML diffusion model for this job")
     parser.add_argument("--prevent-sleep-during-job", choices=("on", "off"),
                         help="Override the per-job system sleep guard")
-    parser.add_argument("--model", choices=("basic", "speech"), default="basic")
+    parser.add_argument("--model", choices=("basic", "speech", "noise"), default="basic")
+    parser.add_argument("--device", choices=("CPU", "GPU"),
+                        help="OpenVINO device for noise suppression")
     parser.add_argument("--output-rms", choices=("off", "intel-per-channel"),
                         help="Match source RMS per channel and window, as in Intel AudioSR")
     parser.add_argument("--seed", type=int, help="Override AudioSR random seed")
@@ -733,6 +738,25 @@ def main() -> int:
 
     if args.command == "diagnostics":
         return diagnostics(config)
+    if args.command == "denoise":
+        if not args.input or not args.output:
+            parser.error("denoise requires --input and --output")
+        ns = config.get("noise_suppression", {})
+        device = args.device or ns.get("device", "CPU")
+        if not isinstance(device, str) or not re.fullmatch(r"CPU|GPU(?:\.\d+)?", device):
+            raise ValueError("noise_suppression.device must be CPU, GPU, or GPU.N")
+        hours = ns.get("max_job_duration_hours", 12)
+        enabled = (args.prevent_sleep_during_job == "on" if args.prevent_sleep_during_job
+                   is not None else ns.get("prevent_sleep_during_job", True))
+        if (not isinstance(enabled, bool) or isinstance(hours, bool)
+                or not isinstance(hours, (int, float)) or not 0 < hours <= 168):
+            raise ValueError("Invalid noise suppression sleep or duration settings")
+        from deepfilternet3_worker import run as run_deepfilternet3
+        outcome = {}
+        with hold_job_awake(args.output.parent.name, enabled, hours, outcome):
+            run_deepfilternet3(args.input, args.output, Path(config["model_root"]), device)
+            outcome["code"] = 0
+            return 0
     if args.command == "super-resolve":
         if not args.input or not args.output:
             parser.error("super-resolve requires --input and --output")

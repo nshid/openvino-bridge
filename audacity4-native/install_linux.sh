@@ -240,6 +240,22 @@ fi
 # Keep the venv's python symlink: resolving the executable itself with
 # realpath switches to /usr/bin/python and loses the installed packages.
 python="$(cd -- "$(dirname -- "$python")" && pwd -P)/$(basename -- "$python")"
+# AudioSR's upstream PyTorch environments may use a different NumPy/PyTorch
+# stack. Keep DeepFilterNet3 in its own OpenVINO environment in those installs.
+noise_python="$python"
+if [[ "$backend" != openvino && -f "$models/deepfilternet3/enc.xml" ]]; then
+    noise_venv="$runtime_dir/venv-noise-openvino"
+    if [[ ! -x "$noise_venv/bin/python" ]]; then
+        python3 -m venv "$noise_venv"
+    fi
+    noise_python="$noise_venv/bin/python"
+    if ! "$noise_python" -c 'import numpy, openvino, torch, torchaudio' >/dev/null 2>&1; then
+        "$noise_python" -m pip install 'numpy==1.26.4' openvino
+        "$noise_python" -m pip install torch==2.4.1 torchaudio==2.4.1 \
+            --index-url https://download.pytorch.org/whl/cpu
+    fi
+fi
+noise_python="$(cd -- "$(dirname -- "$noise_python")" && pwd -P)/$(basename -- "$noise_python")"
 ffmpeg="$(realpath -- "$ffmpeg")"
 if [[ "$backend" == upstream-pytorch ]]; then
     "$python" -c 'import audiosr.pipeline, audiosr.latent_encoder.autoencoder' || {
@@ -331,7 +347,10 @@ mkdir -p -- "$stage/effects" "$stage/platform/linux/x86_64"
 bash "$source_dir/build_linux.sh" "$stage/platform/linux/x86_64/openvino_bridge_native.so"
 cp -- "$source_dir/manifest.json" "$stage/manifest.json"
 cp -- "$source_dir/effects/super_resolution.js" "$stage/effects/"
+cp -- "$source_dir/effects/noise_suppression.js" "$stage/effects/"
 cp -- "$audio_sr_source"/audio_sr_*.py "$audio_sr_source"/linux_dml_*.py "$stage/"
+cp -- "$project/effects/noise_suppression/deepfilternet3_worker.py" \
+    "$project/effects/noise_suppression/denseunet_noise_probe.py" "$stage/"
 cp -- "$project/ov_bridge.py" "$project/wsl_windows_offload.py" \
     "$project/wsl_windows_job_host.py" "$project/awake_clock.py" "$project/job_sleep_guard.py" \
     "$project/job_expiry.py" "$audio_sr_source/patch_audiosr_groupnorm.py" \
@@ -370,12 +389,12 @@ config = {
 destination.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 PY
 fi
-"$python" - "$stage/bridge_config.json" "$backend" "$device" "$models" "$python" "$checkpoint" "$speech_checkpoint" "$ffmpeg" "$job_root" "$dml_window_seconds" "$windows_offload_python" "$windows_offload_bridge" "$windows_offload_config" "$windows_offload_shared_dir" <<'PY'
+"$python" - "$stage/bridge_config.json" "$backend" "$device" "$models" "$python" "$checkpoint" "$speech_checkpoint" "$ffmpeg" "$job_root" "$dml_window_seconds" "$windows_offload_python" "$windows_offload_bridge" "$windows_offload_config" "$windows_offload_shared_dir" "$noise_python" <<'PY'
 import json
 import sys
 from pathlib import Path
 
-target, backend, device, models, python, checkpoint, speech_checkpoint, ffmpeg, jobs, dml_window, offload_python, offload_bridge, offload_config, offload_shared = sys.argv[1:]
+target, backend, device, models, python, checkpoint, speech_checkpoint, ffmpeg, jobs, dml_window, offload_python, offload_bridge, offload_config, offload_shared, noise_python = sys.argv[1:]
 path = Path(target)
 config = json.loads(path.read_text(encoding='utf-8'))
 sr = config.setdefault('super_resolution', {})
@@ -404,6 +423,10 @@ elif backend != 'upstream-pytorch' or device != 'DML':
         sr['wsl_windows_bridge']['enabled'] = False
 config['model_root'] = models
 config['ffmpeg_bin'] = str(Path(ffmpeg).parent)
+ns = config.setdefault('noise_suppression', {})
+ns.update(openvino_python=noise_python, device='CPU', job_root=jobs)
+ns.setdefault('prevent_sleep_during_job', True)
+ns.setdefault('max_job_duration_hours', 12)
 for key in ('ddpm_directml_experimental', 'conditioner_directml_experimental',
             'gpu_vae_experimental', 'gpu_overlap_experimental',
             'grouped_gpu_tail_experimental', 'grouped_short_tail_experimental',

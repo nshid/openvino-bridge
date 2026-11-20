@@ -174,6 +174,17 @@ def main() -> None:
         assert args[args.index("--model") + 1] == "basic"
         assert args[args.index("--seed") + 1] == "42"
         assert float(args[args.index("--guidance") + 1]) == 3.5
+        noise_output = Path(temp) / "worker-noise-output.wav"
+        noise_log = Path(temp) / "worker-noise.log"
+        call("run", [string(sys.executable), string(str(Path(__file__).resolve())),
+                     string(str(wav)), string(str(wav)), string(str(noise_output)),
+                     string(str(noise_log)), number(1), number(1), number(60), number(0),
+                     string("auto"), string("noise"), string("off"), number(0), number(1),
+                     number(1), number(12), string("CPU")])
+        assert noise_output.exists()
+        noise_args = json.loads(noise_log.read_text(encoding="utf-8").split("fixture_args=", 1)[1].splitlines()[0])
+        assert "denoise" in noise_args and "super-resolve" not in noise_args
+        assert noise_args[noise_args.index("--device") + 1] == "CPU"
         assert call("progress", [])[1] == "Preparing AudioSR", "Previous job progress leaked"
         sleep_input = Path(temp) / "sleep-start.wav"
         sleep_input.write_bytes(wav.read_bytes())
