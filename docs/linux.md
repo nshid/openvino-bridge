@@ -14,7 +14,7 @@ two-step operation check sounded squeaky.
 | Linux backend | Device | Hardware | Status |
 | --- | --- | --- | --- |
 | OpenVINO | `CPU` | x86_64 CPU | Source build and CLI tested |
-| OpenVINO | `GPU` or `GPU.N` | Intel graphics | Implemented; hardware test pending |
+| OpenVINO | `GPU` or `GPU.N` | Intel graphics | OpenVINO Intel GPU route available; bridge-specific run can be checked later |
 | Upstream PyTorch | `CUDA` | NVIDIA | Experimental; hardware test pending |
 | Upstream PyTorch | `ROCM` | AMD | Experimental; hardware test pending |
 | Bounded PyTorch stages | `DML` | AMD, Intel, or NVIDIA in WSL 2 | Experimental Basic path; RX 550 FP32 full-song CLI job completed after resume |

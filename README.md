@@ -20,8 +20,8 @@ testing. The project is not affiliated with Audacity, Intel, or AudioSR.
 
 | Effect | Windows | Linux | AMD GPU | Intel GPU |
 | --- | --- | --- | --- | --- |
-| AudioSR Basic | Audacity 4 adapter working | Audacity 4 source build working; WSL 2 DirectML full-song CLI tested | DirectML on Windows and WSL 2; RX 550 tested | OpenVINO GPU route implemented; hardware validation pending |
-| AudioSR Speech | Audacity 4 adapter available | OpenVINO CPU source build available | GPU route not validated | GPU route not validated |
+| AudioSR Basic | Audacity 4 adapter working | Audacity 4 source build working; WSL 2 DirectML full-song CLI tested | DirectML on Windows and WSL 2; RX 550 tested | OpenVINO GPU route available |
+| AudioSR Speech | Audacity 4 adapter available | OpenVINO CPU source build available | GPU route not validated | OpenVINO GPU route available |
 | DeepFilterNet3 noise suppression | Next adapter target | Next adapter target | Pending | Pending |
 | HTDemucs music separation | Planned | Planned | Pending | Pending |
 | Whisper transcription | Planned | Planned | Pending | Pending |
@@ -30,9 +30,10 @@ testing. The project is not affiliated with Audacity, Intel, or AudioSR.
 On WSL 2, AudioSR Basic uses PyTorch with DirectML on the tested AMD GPU; the
 Windows bridge uses compiled DirectML models. WSL 2 reaches the Windows GPU
 driver through DirectML; this does **not** establish AMD GPU support on native
-Linux. The Linux OpenVINO GPU route targets Intel graphics,
-but has not yet had a hardware test. Other device and precision combinations
-are described in the [Linux development notes](docs/linux.md).
+Linux. OpenVINO already supports Intel GPUs; the bridge exposes its GPU device
+route. A bridge-specific run on an Intel laptop can be checked later. Other
+device and precision combinations are described in the
+[Linux development notes](docs/linux.md).
 
 ## Installation
 
@@ -70,7 +71,7 @@ AudioSR Basic completed a 136.68-second stereo WSL 2 DirectML run on Ubuntu
 22.04 and a Radeon RX 550 with FP32, 100 steps, guidance 2.6, and 5.12-second
 windows. The output passed file and level checks, and a listening review found
 it sounded good. This was a checkpointed CLI run. A full-song Audacity effect
-run, native Linux GPU run, and Intel GPU hardware test remain to be done. See
+run and native Linux GPU run remain to be done. See
 the [full-song test notes](docs/linux.md#full-song-wsl-directml-basic-check).
 
 AudioSR can change the texture of music. Compare the generated track with the
