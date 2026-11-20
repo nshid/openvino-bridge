@@ -1,48 +1,100 @@
 # OpenVINO Bridge for Audacity 4
 
-An independent project bringing OpenVINO audio effects to Audacity 4. This
-private repository is in development; [Releases](https://github.com/nshid/openvino-bridge/releases)
-will contain installers after clean-machine testing.
+An independent project bringing OpenVINO audio effects to Audacity 4 on Windows
+and Linux. AudioSR Super Resolution is the first working bridge effect. This
+private repository is in development; installers will appear on
+[Releases](https://github.com/nshid/openvino-bridge/releases) after clean-machine
+testing. The project is not affiliated with Audacity, Intel, or AudioSR.
 
-| Effect | Status |
-| --- | --- |
-| Super Resolution (AudioSR Basic and Speech) | Audacity 4 adapter available |
-| Noise suppression (DeepFilterNet3) | Next adapter target; DenseUNet legacy pilot exists |
-| Music separation (HTDemucs) | Planned |
-| Whisper transcription | Planned |
-| Music generation | Planned |
+## Contents
 
-`audacity4-native/` contains the Audacity extension, `effects/` contains model
-workers by effect, `tests/` contains automated checks, and `docs/` contains
-setup and development guidance. Isolated trials live in `experiments/`.
-Workstation-specific scripts and job data are excluded from Git.
+- [Effects and GPU support](#effects-and-gpu-support)
+- [Installation](#installation)
+- [Using AudioSR](#using-audiosr)
+- [Validation and limitations](#validation-and-limitations)
+- [Documentation and development](#documentation-and-development)
+- [Support the project](#support-the-project)
+- [Upstream projects](#upstream-projects)
 
-AudioSR holds a per-job system-awake request while processing. On Windows it
-uses the job's Windows process; under WSL it starts a Windows-side holder whose
-stdin is owned by the Linux job; on native Linux it uses a logind idle inhibitor.
-The display may still turn off. The AudioSR dialog has a default-on **Prevent
-system sleep** checkbox for each job. `super_resolution.prevent_sleep_during_job`
-defaults to `true`, and `super_resolution.max_job_duration_hours` defaults to
-`12`. Both are in the local `bridge_config.json`; the maximum stops the job
-and releases the request. This does not change the machine's power plan.
+## Effects and GPU support
 
-See [usage](docs/Usage.md), [Linux development setup](docs/linux.md),
-[effect status](docs/effects.md), and [contributing](CONTRIBUTING.md).
-The Windows installer and both platform release packages remain planned.
+| Effect | Windows | Linux | AMD GPU | Intel GPU |
+| --- | --- | --- | --- | --- |
+| AudioSR Basic | Audacity 4 adapter working | Audacity 4 source build working; WSL 2 DirectML full-song CLI tested | DirectML on Windows and WSL 2; RX 550 tested | OpenVINO GPU route implemented; hardware validation pending |
+| AudioSR Speech | Audacity 4 adapter available | OpenVINO CPU source build available | GPU route not validated | GPU route not validated |
+| DeepFilterNet3 noise suppression | Next adapter target | Next adapter target | Pending | Pending |
+| HTDemucs music separation | Planned | Planned | Pending | Pending |
+| Whisper transcription | Planned | Planned | Pending | Pending |
+| Music generation | Planned | Planned | Pending | Pending |
+
+On WSL 2, AudioSR Basic uses PyTorch with DirectML on the tested AMD GPU; the
+Windows bridge uses compiled DirectML models. WSL 2 reaches the Windows GPU
+driver through DirectML; this does **not** establish AMD GPU support on native
+Linux. The Linux OpenVINO GPU route targets Intel graphics,
+but has not yet had a hardware test. Other device and precision combinations
+are described in the [Linux development notes](docs/linux.md).
+
+## Installation
+
+No release installer is published yet. Install
+[Audacity 4](https://www.audacityteam.org/download/) first. The repository
+currently provides development builds:
+
+- **Windows:** See the [extension build guide](audacity4-native/README.md).
+  A general Windows installer for normal and portable Audacity builds is planned.
+- **Linux:** Follow the [Linux setup guide](docs/linux.md) for the Audacity 4
+  AppImage, model prerequisites, and `audacity4-native/install_linux.sh`.
+  The installer supports CPU, Intel OpenVINO GPU, and experimental upstream
+  PyTorch routes, including DirectML under WSL 2. Native Linux AMD and NVIDIA
+  GPU routes still need hardware validation.
+
+Close Audacity before installing or updating the extension. Model weights,
+drivers, and job files live outside the repository and are not bundled here.
+
+## Using AudioSR
+
+In Audacity 4, select audio and open **Effect → Extension → OpenVINO Bridge →
+OpenVINO Super Resolution**. Choose **Basic** for general audio, including
+music, or **Speech** for voice. The dialog offers steps, guidance, seed,
+precision where installed, **Match source RMS**, and **Prevent system sleep**.
+The effect writes a new 48 kHz track so you can compare it with the original.
+See the [usage guide](docs/Usage.md) before processing a full song.
+
+The default-on sleep option holds a request only while the job runs. The display
+may still turn off. The local `bridge_config.json` controls the default and the
+maximum job duration; it does not permanently change the system power plan.
+
+## Validation and limitations
 
 AudioSR Basic completed a 136.68-second stereo WSL 2 DirectML run on Ubuntu
 22.04 and a Radeon RX 550 with FP32, 100 steps, guidance 2.6, and 5.12-second
 windows. The output passed file and level checks, and a listening review found
-it sounded good. This was a checkpointed CLI run; a full-song Audacity effect
-run and native Linux GPU run remain to be tested. See the [Linux test
-notes](docs/linux.md#full-song-wsl-directml-basic-check).
+it sounded good. This was a checkpointed CLI run. A full-song Audacity effect
+run, native Linux GPU run, and Intel GPU hardware test remain to be done. See
+the [full-song test notes](docs/linux.md#full-song-wsl-directml-basic-check).
 
-Support development: [Buy Me a Coffee](https://buymeacoffee.com/nshidbaby)
+AudioSR can change the texture of music. Compare the generated track with the
+source before using it in a final master.
+
+## Documentation and development
+
+`audacity4-native/` contains the Audacity extension, `effects/` the model
+workers, `tests/` the automated checks, and `docs/` the guides. Isolated trials
+live in `experiments/`. Workstation-specific scripts and job data are excluded
+from Git. See [effect status](docs/effects.md) and
+[contributing](CONTRIBUTING.md). The wiki source is in `docs/`; a GitHub wiki
+will follow when the repository becomes public.
+
+## Support the project
+
+Support development through [Buy Me a Coffee](https://buymeacoffee.com/nshidbaby)
 or visit [Darkhorse AI Music](https://www.youtube.com/@darkhorseaimusic) on
 YouTube.
 
-Official sources: [Audacity downloads](https://www.audacityteam.org/download/)
-(including Windows installer and portable builds),
-[Intel's OpenVINO Audacity plugin](https://github.com/intel/openvino-plugins-ai-audacity),
-[OpenVINO](https://github.com/openvinotoolkit/openvino), and
-[AudioSR](https://github.com/haoheliu/versatile_audio_super_resolution).
+## Upstream projects
+
+- [Audacity downloads](https://www.audacityteam.org/download/), including
+  Windows installer and portable builds
+- [Intel's OpenVINO Audacity plugin](https://github.com/intel/openvino-plugins-ai-audacity)
+- [OpenVINO](https://github.com/openvinotoolkit/openvino)
+- [AudioSR](https://github.com/haoheliu/versatile_audio_super_resolution)
