@@ -31,8 +31,7 @@ On WSL 2, AudioSR Basic uses PyTorch with DirectML on the tested AMD GPU; the
 Windows bridge uses compiled DirectML models. WSL 2 reaches the Windows GPU
 driver through DirectML; this does **not** establish AMD GPU support on native
 Linux. OpenVINO already supports Intel GPUs; the bridge exposes its GPU device
-route. A bridge-specific run on an Intel laptop can be checked later. Other
-device and precision combinations are described in the
+route. Other device and precision combinations are described in the
 [Linux development notes](docs/linux.md).
 
 ## Installation

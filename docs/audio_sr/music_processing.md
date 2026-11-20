@@ -49,7 +49,7 @@ textures to this material; the HP-codecX trial adds rattle.
    transient change, clipping and runtime; use listening as the deciding gate.
 4. Only add a new model to the Audacity menu after a representative full-song
    test has no rattle, channel swaps, unexpected level changes or seam noise,
-   and performs acceptably on this computer. A new model must be optional and
+   and performs acceptably on supported hardware. A new model must be optional and
    have its own clearly scoped installer assets and license review.
 
 The 25% HP-codecX blend is a useful *control* in any later listening test,
