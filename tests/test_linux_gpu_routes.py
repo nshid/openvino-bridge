@@ -99,7 +99,7 @@ class BridgeRouteTests(unittest.TestCase):
             self.assertIn("GPU", report["command"])
             self.assertTrue(report["command"][1].endswith("audio_sr_runner.py"))
 
-    def test_wsl_directml_dry_run_selects_upstream_worker(self):
+    def test_wsl_directml_dry_run_selects_bounded_backend(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / "ffmpeg").touch()
@@ -119,7 +119,7 @@ class BridgeRouteTests(unittest.TestCase):
                     self.assertEqual(super_resolve(config, root / "input.wav",
                                                    root / "output.wav", False, True), 0)
             command = json.loads(output.getvalue())["command"]
-            self.assertTrue(command[1].endswith("audio_sr_upstream_runner.py"))
+            self.assertTrue(command[1].endswith("linux_dml_backend.py"))
             self.assertEqual(command[command.index("--device") + 1], "DML")
             self.assertIn("--require-gpu", command)
 

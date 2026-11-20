@@ -15,6 +15,12 @@ On Windows, use the Python environment configured for the bridge in place of
 python3 tests/test_native.py audacity4-native/build/linux/x86_64/openvino_bridge_native.so
 ```
 
+The Linux GitHub smoke workflow builds the native library and checks bridge
+routing, job supervision, and bounded CPU/GPU stage-graph scheduling without
+downloading models or using a GPU. The completed 100-step WSL DirectML full-song
+check is recorded in [Linux setup](../docs/linux.md#full-song-wsl-directml-basic-check);
+it is a manual hardware validation, not a CI smoke test.
+
 Isolated GPU and audio trial launchers are kept under the ignored `local/trials/`
 directory on the development workstation. They need saved local fixtures and
 model weights and are not part of the portable test suite.

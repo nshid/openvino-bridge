@@ -6,7 +6,7 @@ handling, and output validation.
 
 | Effect | Current work | Next validation |
 | --- | --- | --- |
-| AudioSR Basic and Speech | Audacity 4 adapter and Windows inference; Linux development routes | Linux GPU listening and clean installation |
+| AudioSR Basic and Speech | Audacity 4 adapter and Windows inference; Basic completed a 100-step full-song WSL DirectML CLI run | Linux GPU listening, full-song Audacity effect run, and clean installation |
 | DenseUNet noise suppression | Short standalone CPU pilot in `effects/noise_suppression/` | Speech-with-noise quality and latency |
 | HTDemucs music separation | Asset inventory only | Standalone worker |
 | Whisper transcription | Asset inventory only | Standalone worker and label output |

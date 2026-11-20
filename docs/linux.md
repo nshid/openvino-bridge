@@ -7,8 +7,9 @@ places job files in a writable runtime directory. Close Audacity before an
 install or update.
 
 Audacity 4.0.2's x86_64 AppImage was checksum-verified and launched on WSL 2.
-Basic FP32 DirectML completed on the RX 550 at 5.12-second windows; a
-50-step mono job sounded good, while a two-step operation check sounded squeaky.
+Basic FP32 DirectML completed a 100-step, 136.68-second stereo CLI job on the
+RX 550 at 5.12-second windows. A 50-step mono job sounded good, while a
+two-step operation check sounded squeaky.
 
 | Linux backend | Device | Hardware | Status |
 | --- | --- | --- | --- |
@@ -16,7 +17,7 @@ Basic FP32 DirectML completed on the RX 550 at 5.12-second windows; a
 | OpenVINO | `GPU` or `GPU.N` | Intel graphics | Implemented; hardware test pending |
 | Upstream PyTorch | `CUDA` | NVIDIA | Experimental; hardware test pending |
 | Upstream PyTorch | `ROCM` | AMD | Experimental; hardware test pending |
-| Bounded PyTorch stages | `DML` | AMD, Intel, or NVIDIA in WSL 2 | Experimental Basic path; RX 550 FP32 Audacity jobs completed |
+| Bounded PyTorch stages | `DML` | AMD, Intel, or NVIDIA in WSL 2 | Experimental Basic path; RX 550 FP32 full-song CLI job completed after resume |
 
 WSL DirectML uses `torch-directml` with the **Windows GPU driver**. It is a
 tested option on this RX 550, and it still uses PyTorch for the AudioSR models.
@@ -35,8 +36,9 @@ OpenVINO's GPU device targets Intel graphics. CUDA and ROCm use the upstream
 PyTorch pipeline. WSL DirectML Basic uses separate conditioner, DDIM, VAE,
 and vocoder processes, loading one GPU model at a time and writing checkpoints
 for resume. The 1.28-second DML window is experimental; the RX 550 jobs above
-used 5.12-second windows. Short stereo trials completed, while full-song GPU
-stability remains unverified. The effect defaults to FP32; FP16 DDIM inference
+used 5.12-second windows. One full-song WSL DirectML CLI job completed after
+checkpointed resume; a full-song Audacity effect run remains unverified. The
+effect defaults to FP32; FP16 DDIM inference
 is experimental. FP16 keeps the DDIM state and saved checkpoints in FP32. A
 20-step stereo FP16 trial completed, but listening and longer runs are pending.
 The effect's **Prevent system sleep** checkbox defaults on and applies to each
@@ -225,12 +227,12 @@ normalization. Linux previously used a librosa-based finish. Reassembling the
 same saved Linux GPU waveforms with the Windows Torch finish reduced the
 full stereo excerpt's relative RMSE against the saved Windows output from
 0.5714% to 0.0122%. This is an offline comparison of saved 5.12-second
-windows; the installed effect has not yet been validated on a full job with
-this finishing change.
+windows; the later full-song CLI run used the updated finish, while a
+full-song Audacity effect run remains unverified.
 The mel matrix is generated from librosa, so the repository does not embed a
 machine-specific model path.
 
-These trials do not establish long-run stability. New DML installs default to
+These earlier trials did not establish long-run stability. New DML installs default to
 5.12-second windows; an existing configuration keeps its selected value. To test a short WAV with the
 installed DML environment and checkpoint, from the repository root run:
 
@@ -260,6 +262,26 @@ checkpoints. Because the baseline timing spans an interruption and a different
 host state, this trial establishes output equivalence but no valid speedup.
 Cross-channel grouping remains opt-in through
 `super_resolution.cross_channel_group_experimental`.
+
+## Full-song WSL DirectML Basic check
+
+One checkpointed CLI run completed on the RX 550 under Ubuntu 22.04 in WSL 2.
+It used the upstream Basic checkpoint, FP32, 100 DDIM steps, guidance 2.6,
+seed 42, 5.12-second windows, two vocoder tiles per worker, and Intel-style
+per-channel output RMS matching. All 56 windows finished after resuming from
+saved checkpoints. The Windows-side system-awake requests were released after
+the worker and launcher both exited with code 0.
+
+The output and source both contain 6,560,640 frames of 48 kHz stereo audio
+(136.68 seconds). The output is finite, peaks at 0.883393, and contains no
+samples above full scale. Output RMS was 0.191237 and 0.192764 for the left and
+right channels; source RMS was 0.191243 and 0.192768. This is a structural and
+level check, not a listening-quality or Windows waveform-parity result.
+Earlier long trials on this host were interrupted by unclean Windows restarts;
+the cause was not established. This single successful WSL DirectML run does not
+validate native Linux GPU drivers, FP16, Speech, or full-song operation through
+the Audacity effect dialog. GitHub's Linux smoke workflow runs without a model
+or GPU and cannot reproduce this full-song test.
 
 ## Optional WSL Windows worker
 

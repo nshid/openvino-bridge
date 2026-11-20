@@ -162,8 +162,10 @@ output was 0.053% higher in RMS than the same-parameter FP32 output, with
 review; grouping and resumed attempts prevent a clean FP16 speed comparison.
 An earlier matched 100-step FP32 saved-window comparison, including the Windows Torch
 finishing stage, had 0.0122% relative waveform RMSE over 10.14 seconds of
-stereo audio. Full-song Linux GPU and current CPU end-to-end runs remain to be
-verified on stable hardware.
+stereo audio. A later 136.68-second Linux WSL DirectML CLI job completed at
+100 steps after checkpointed resume; see [Linux setup](../linux.md#full-song-wsl-directml-basic-check).
+That full-song run has no matched Windows waveform reference, and a complete
+Linux CPU run remains unverified.
 
 An isolated Linux OpenVINO CPU Basic check used a 0.5-second stereo excerpt,
 two DDIM steps, the standard 10.24-second CPU model window, and a 900-second
@@ -175,10 +177,10 @@ that a complete CPU WAV is produced. The reusable harness is
 `tests/run_linux_cpu_smoke.py`; a faster host can run it with a longer bound.
 
 The 20-step FP32/FP16 previews establish close short-clip levels. They do not
-establish equal quality at 50 or 100 steps or stability over a full song.
-The RX 550 vocoder needed checkpointed retries for both previews, and WSL
-startup was inconsistent during the trials. A full 100-step Linux song was
-therefore not started as part of this validation.
+establish equal quality at 50 or 100 steps. The RX 550 vocoder needed
+checkpointed retries for both previews, and WSL startup was inconsistent
+during the trials. A later full-song WSL DirectML FP32 run completed, but it
+does not establish FP16 quality or repeatable stability on other hardware.
 
 A later isolated vocoder trial used the first 512 mel frames from a saved
 100-step Linux window. The GPU processed the same four 128-frame tiles in two
