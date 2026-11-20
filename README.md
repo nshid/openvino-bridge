@@ -7,7 +7,7 @@ will contain installers after clean-machine testing.
 | Effect | Status |
 | --- | --- |
 | Super Resolution (AudioSR Basic and Speech) | Audacity 4 adapter available |
-| Noise suppression (DenseUNet) | Standalone pilot; adapter pending |
+| Noise suppression (DeepFilterNet3) | Next adapter target; DenseUNet legacy pilot exists |
 | Music separation (HTDemucs) | Planned |
 | Whisper transcription | Planned |
 | Music generation | Planned |
@@ -29,6 +29,17 @@ and releases the request. This does not change the machine's power plan.
 See [usage](docs/Usage.md), [Linux development setup](docs/linux.md),
 [effect status](docs/effects.md), and [contributing](CONTRIBUTING.md).
 The Windows installer and both platform release packages remain planned.
+
+AudioSR Basic completed a 136.68-second stereo WSL 2 DirectML run on Ubuntu
+22.04 and a Radeon RX 550 with FP32, 100 steps, guidance 2.6, and 5.12-second
+windows. The output passed file and level checks, and a listening review found
+it sounded good. This was a checkpointed CLI run; a full-song Audacity effect
+run and native Linux GPU run remain to be tested. See the [Linux test
+notes](docs/linux.md#full-song-wsl-directml-basic-check).
+
+Support development: [Buy Me a Coffee](https://buymeacoffee.com/nshidbaby)
+or visit [Darkhorse AI Music](https://www.youtube.com/@darkhorseaimusic) on
+YouTube.
 
 Official sources: [Audacity downloads](https://www.audacityteam.org/download/)
 (including Windows installer and portable builds),

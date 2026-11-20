@@ -275,8 +275,9 @@ the worker and launcher both exited with code 0.
 The output and source both contain 6,560,640 frames of 48 kHz stereo audio
 (136.68 seconds). The output is finite, peaks at 0.883393, and contains no
 samples above full scale. Output RMS was 0.191237 and 0.192764 for the left and
-right channels; source RMS was 0.191243 and 0.192768. This is a structural and
-level check, not a listening-quality or Windows waveform-parity result.
+right channels; source RMS was 0.191243 and 0.192768. A listening review of
+the full output found it sounded good, including the peaks. This is one
+subjective review, not a Windows waveform-parity or native Linux GPU result.
 Earlier long trials on this host were interrupted by unclean Windows restarts;
 the cause was not established. This single successful WSL DirectML run does not
 validate native Linux GPU drivers, FP16, Speech, or full-song operation through

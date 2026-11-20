@@ -7,6 +7,11 @@ from pathlib import Path
 
 
 EFFECT_ASSETS = {
+    "noise_suppression_deepfilternet3": (
+        "deepfilternet3/enc.xml", "deepfilternet3/enc.bin",
+        "deepfilternet3/erb_dec.xml", "deepfilternet3/erb_dec.bin",
+        "deepfilternet3/df_dec.xml", "deepfilternet3/df_dec.bin",
+    ),
     "noise_suppression_denseunet": (
         "noise-suppression-denseunet-ll-0001.xml",
         "noise-suppression-denseunet-ll-0001.bin",
