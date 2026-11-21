@@ -104,8 +104,9 @@ if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
 if ($LASTEXITCODE -ne 0) { throw 'Could not install OpenVINO dependencies.' }
 & $python -m pip install 'torch==2.4.1' 'torchaudio==2.4.1' --index-url https://download.pytorch.org/whl/cpu
 if ($LASTEXITCODE -ne 0) { throw 'Could not install PyTorch CPU dependencies.' }
-& $python -c 'import numpy, openvino, torch, torchaudio; print("Noise suppression dependencies: OK")'
+& $python -c 'import numpy, openvino, torch, torchaudio'
 if ($LASTEXITCODE -ne 0) { throw 'Noise suppression Python imports failed.' }
+Write-Host 'Noise suppression dependencies: OK'
 
 New-Item -ItemType Directory -Force -Path $extensions, (Join-Path $RuntimeDir 'work\audacity4-jobs') | Out-Null
 $stage = Join-Path $extensions ('.openvino-bridge-noise-stage-' + [guid]::NewGuid().ToString('N'))
