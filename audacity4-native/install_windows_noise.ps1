@@ -49,8 +49,22 @@ foreach ($root in ($sdkRoots | Select-Object -Unique)) {
         Select-Object -First 1
     if ($header -and $library) { $sdkRoot = $root; break }
 }
+$includeReady = $false
+foreach ($dir in ($env:INCLUDE -split ';')) {
+    if ($dir -and (Test-Path -LiteralPath (Join-Path $dir.Trim('"') 'windows.h') -PathType Leaf)) {
+        $includeReady = $true
+        break
+    }
+}
+$libraryReady = $false
+foreach ($dir in ($env:LIB -split ';')) {
+    if ($dir -and (Test-Path -LiteralPath (Join-Path $dir.Trim('"') 'kernel32.lib') -PathType Leaf)) {
+        $libraryReady = $true
+        break
+    }
+}
 $sdkReady = [bool](Get-Command cl.exe -ErrorAction SilentlyContinue) -and
-    [bool]$sdkRoot -and [bool]$env:INCLUDE -and [bool]$env:LIB
+    [bool]$sdkRoot -and $includeReady -and $libraryReady
 
 Write-Host "Audacity extension: $AudioSrExtension"
 Write-Host "Noise extension target: $target"
@@ -58,6 +72,8 @@ Write-Host "Model files: $models"
 Write-Host "Runtime: $RuntimeDir"
 Write-Host "Native DLL ready: $nativeReady"
 Write-Host "Windows SDK root: $sdkRoot"
+Write-Host "Compiler can resolve windows.h: $includeReady"
+Write-Host "Linker can resolve kernel32.lib: $libraryReady"
 Write-Host "Developer PowerShell build environment ready: $sdkReady"
 if ($CheckOnly) { return }
 if (-not $sdkReady -and -not $nativeReady) {
@@ -70,8 +86,10 @@ if (-not $PSBoundParameters.ContainsKey('NativeDll')) {
     if (-not $sdkReady) { throw 'The current source needs the Windows SDK to build its native DLL.' }
     & (Join-Path $PSScriptRoot 'build.ps1') -OutputPath $NativeDll
 }
-$dllText = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($NativeDll))
-if (-not $dllText.Contains('Invalid noise suppression device') -or -not $dllText.Contains('denoise')) {
+$dllBytes = [System.IO.File]::ReadAllBytes($NativeDll)
+$dllAscii = [System.Text.Encoding]::ASCII.GetString($dllBytes)
+$dllWide = [System.Text.Encoding]::Unicode.GetString($dllBytes)
+if (-not $dllAscii.Contains('Invalid noise suppression device') -or -not $dllWide.Contains('denoise')) {
     throw 'The native DLL does not contain the noise suppression handoff.'
 }
 
