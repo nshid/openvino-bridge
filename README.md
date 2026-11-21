@@ -24,7 +24,7 @@ testing. The project is not affiliated with Audacity, Intel, or AudioSR.
 | --- | --- | --- | --- | --- | --- |
 | AudioSR Basic | Audacity 4 adapter working | Audacity 4 source build working; WSL 2 DirectML full-song CLI tested | CPU route available; full-song CPU test pending | DirectML on Windows and WSL 2; RX 550 tested | OpenVINO GPU route available |
 | AudioSR Speech | Audacity 4 adapter available | OpenVINO CPU source build available | CPU route available; validation pending | GPU route not validated | OpenVINO GPU route available |
-| DeepFilterNet3 noise suppression | CPU worker passed a short model run; Windows Audacity 4 test pending | WSL 2 Audacity 4 CPU job completed; listening review pending | AMD A6-5400K CPU job completed under WSL 2 | AMD GPU route unavailable through OpenVINO | OpenVINO GPU route implemented; hardware validation pending |
+| DeepFilterNet3 noise suppression | CPU worker passed a short model run; Windows Audacity 4 test pending | WSL 2 Audacity 4 CPU job completed; one short clip passed listening review | AMD A6-5400K CPU job completed under WSL 2 | AMD GPU route unavailable through OpenVINO | OpenVINO GPU route implemented; hardware validation pending |
 | HTDemucs music separation | Planned | Planned | Pending | Pending | Pending |
 | Whisper transcription | Planned | Planned | Pending | Pending | Pending |
 | Music generation | Planned | Planned | Pending | Pending | Pending |
@@ -71,7 +71,7 @@ maximum job duration; it does not permanently change the system power plan.
 
 The DeepFilterNet3 speech noise suppression adapter adds a new track at the
 source sample rate. The CPU worker and native handoff passed short synthetic
-checks; speech listening and Audacity UI validation remain. See the
+checks; one short WSL Audacity 4 CPU clip passed listening review. Windows Audacity 4 and Intel GPU validation remain. See the
 [noise suppression guide](docs/noise_suppression.md) for models and setup.
 
 ## Validation and limitations
