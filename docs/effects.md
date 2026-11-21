@@ -9,7 +9,7 @@ handling, and output validation.
 | AudioSR Basic and Speech | Audacity 4 adapter and Windows inference; Basic completed a 100-step full-song WSL DirectML CLI run with a positive listening review | Full-song Audacity effect run, native Linux GPU test, and clean installation |
 | DeepFilterNet3 noise suppression | Short synthetic OpenVINO CPU inference and short Windows and WSL Audacity 4 CPU jobs completed; outputs passed listening review | Validate Intel GPU hardware; review more speech recordings |
 | DenseUNet noise suppression | Short standalone CPU pilot in `effects/noise_suppression/` with patch/state and WAV tests | Keep as an isolated legacy comparison |
-| HTDemucs music separation | Standalone OpenVINO worker added; tensor front end passes a shape probe; bounded CPU model trial did not finish on the test system | Complete a short four-stem inference and listening check, then add the Audacity 4 adapter |
+| HTDemucs music separation | Standalone worker and tensor shape probe added; bounded CPU trial did not finish; AMD OpenVINO GPU returned nonfinite model output; ONNX DirectML session failed to initialize | Establish a finite four-stem model run, then add the Audacity 4 adapter |
 | Whisper transcription | Asset inventory only | Standalone worker and label output |
 | Music generation | Asset inventory only | Standalone worker and output checks |
 

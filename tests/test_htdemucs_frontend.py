@@ -21,12 +21,25 @@ class ShapeProbe:
         }
 
 
+class NonfiniteProbe(ShapeProbe):
+    def infer(self, inputs):
+        values = super().infer(inputs)
+        values["frequency"].fill(np.nan)
+        return values
+
+
 def test_shapes():
     torch.set_num_threads(2)
     audio = torch.zeros(1, 2, SEGMENT)
     result = _infer_segment(audio, ShapeProbe(), torch)
     assert result.shape == (4, 2, SEGMENT)
     assert torch.isfinite(result).all()
+    try:
+        _infer_segment(audio, NonfiniteProbe(), torch)
+    except RuntimeError as exc:
+        assert "nonfinite" in str(exc)
+    else:
+        raise AssertionError("Nonfinite model output was accepted")
 
 
 if __name__ == "__main__":

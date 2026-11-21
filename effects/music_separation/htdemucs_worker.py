@@ -38,6 +38,7 @@ def _spectrum(audio, torch):
 
 def _infer_segment(audio, request, torch):
     import torch.nn.functional as functional
+    import numpy as np
 
     if audio.shape != (1, 2, SEGMENT):
         raise ValueError(f"Expected one stereo {SEGMENT}-sample segment, got {audio.shape}")
@@ -49,9 +50,20 @@ def _infer_segment(audio, request, torch):
     time_std = audio.std(dim=(1, 2), keepdim=True)
     spectral_input = ((real - mean) / (std + 1e-5)).numpy()
     time_input = ((audio - time_mean) / (time_std + 1e-5)).numpy()
+    if not np.isfinite(spectral_input).all() or not np.isfinite(time_input).all():
+        raise RuntimeError("HTDemucs model inputs contain nonfinite values")
+    print(f"stage=segment-input-ready spectral_absmax={np.abs(spectral_input).max():.4g} "
+          f"wave_absmax={np.abs(time_input).max():.4g}", flush=True)
     print("stage=segment-inference-start", flush=True)
     result = request.infer({"input.25": spectral_input, "input.1": time_input})
     print("stage=segment-inference-complete", flush=True)
+    nonfinite = {}
+    for output_name, values in result.items():
+        finite = np.isfinite(values)
+        if not finite.all():
+            nonfinite[str(output_name)] = values.size - int(finite.sum())
+    if nonfinite:
+        raise RuntimeError(f"HTDemucs model outputs contain nonfinite values: {nonfinite}")
     values = list(result.values())
     if len(values) != 2:
         raise RuntimeError(f"Unexpected HTDemucs output count: {len(values)}")
@@ -76,7 +88,8 @@ def _infer_segment(audio, request, torch):
     return (waveform + time).squeeze(0)
 
 
-def separate(input_path: Path, output_dir: Path, model_root: Path, device: str = "CPU") -> dict[str, Path]:
+def separate(input_path: Path, output_dir: Path, model_root: Path, device: str = "CPU",
+             precision: str = "default", cache_dir: Path | None = None) -> dict[str, Path]:
     import openvino as ov
     import torch
     project_root = Path(__file__).resolve().parents[2]
@@ -100,7 +113,18 @@ def separate(input_path: Path, output_dir: Path, model_root: Path, device: str =
         raise FileNotFoundError(f"HTDemucs model pair missing in {model_root}")
     torch.set_num_threads(min(4, os.cpu_count() or 1))
     print(f"stage=model-compile device={device}", flush=True)
-    compiled = ov.Core().compile_model(str(model), device)
+    config = {}
+    if precision == "fp32":
+        import openvino.properties.hint as hints
+        config[hints.inference_precision] = ov.Type.f32
+    elif precision != "default":
+        raise ValueError("Precision must be default or fp32")
+    core = ov.Core()
+    if cache_dir is not None:
+        import openvino.properties as properties
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        core.set_property({properties.cache_dir: str(cache_dir)})
+    compiled = core.compile_model(str(model), device, config)
     print("stage=model-ready", flush=True)
     request = compiled.create_infer_request()
     mono = source.mean(dim=0)
@@ -147,8 +171,11 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--model-root", type=Path, required=True)
     parser.add_argument("--device", choices=("CPU", "GPU"), default="CPU")
+    parser.add_argument("--precision", choices=("default", "fp32"), default="default")
+    parser.add_argument("--cache-dir", type=Path)
     args = parser.parse_args()
-    for label, path in separate(args.input, args.output_dir, args.model_root, args.device).items():
+    for label, path in separate(args.input, args.output_dir, args.model_root,
+                                args.device, args.precision, args.cache_dir).items():
         print(f"stem={label} path={path}", flush=True)
 
 
