@@ -2,7 +2,8 @@
 
 An independent project bringing OpenVINO audio effects to Audacity 4 on Windows
 and Linux. AudioSR Super Resolution is the first working bridge effect. A
-DeepFilterNet3 speech noise suppression adapter is under validation. This
+DeepFilterNet3 speech noise suppression works in short Audacity 4 CPU tests on
+Windows and Linux. This
 private repository is in development; installers will appear on
 [Releases](https://github.com/nshid/openvino-bridge/releases) after clean-machine
 testing. The project is not affiliated with Audacity, Intel, or AudioSR.
@@ -13,6 +14,7 @@ testing. The project is not affiliated with Audacity, Intel, or AudioSR.
 - [Installation](#installation)
 - [Using AudioSR](#using-audiosr)
 - [Noise suppression](#noise-suppression)
+- [Music separation development](#music-separation-development)
 - [Validation and limitations](#validation-and-limitations)
 - [Documentation and development](#documentation-and-development)
 - [Support the project](#support-the-project)
@@ -24,8 +26,8 @@ testing. The project is not affiliated with Audacity, Intel, or AudioSR.
 | --- | --- | --- | --- | --- | --- |
 | AudioSR Basic | Audacity 4 adapter working | Audacity 4 source build working; WSL 2 DirectML full-song CLI tested | CPU route available; full-song CPU test pending | DirectML on Windows and WSL 2; RX 550 tested | OpenVINO GPU route available |
 | AudioSR Speech | Audacity 4 adapter available | OpenVINO CPU source build available | CPU route available; validation pending | GPU route not validated | OpenVINO GPU route available |
-| DeepFilterNet3 noise suppression | CPU worker passed a short model run; Windows Audacity 4 test pending | WSL 2 Audacity 4 CPU job completed; one short clip passed listening review | AMD A6-5400K CPU job completed under WSL 2 | AMD GPU route unavailable through OpenVINO | OpenVINO GPU route implemented; hardware validation pending |
-| HTDemucs music separation | Planned | Planned | Pending | Pending | Pending |
+| DeepFilterNet3 noise suppression | Short Audacity 4 CPU job completed; output passed listening review | WSL 2 Audacity 4 CPU job completed; short output passed listening review | AMD A6-5400K CPU job completed under WSL 2 | AMD GPU route unavailable through OpenVINO | OpenVINO GPU route implemented; hardware validation pending |
+| HTDemucs music separation | Standalone worker under validation; no Audacity 4 adapter yet | Standalone worker under validation; no Audacity 4 adapter yet | Model inference not yet validated | No AMD GPU route | OpenVINO GPU route planned; hardware validation pending |
 | Whisper transcription | Planned | Planned | Pending | Pending | Pending |
 | Music generation | Planned | Planned | Pending | Pending | Pending |
 
@@ -71,8 +73,15 @@ maximum job duration; it does not permanently change the system power plan.
 
 The DeepFilterNet3 speech noise suppression adapter adds a new track at the
 source sample rate. The CPU worker and native handoff passed short synthetic
-checks; one short WSL Audacity 4 CPU clip passed listening review. Windows Audacity 4 and Intel GPU validation remain. See the
+checks; short Windows and WSL Audacity 4 CPU clips passed listening review. Intel GPU validation remains. See the
 [noise suppression guide](docs/noise_suppression.md) for models and setup.
+
+## Music separation development
+
+An isolated HTDemucs v4 OpenVINO worker is being validated before its Audacity 4
+effect is exposed. The model's fixed 7.8-second input makes even short CPU
+trials costly. See the [music separation notes](docs/music_separation.md) for
+the current test scope and model requirements.
 
 ## Validation and limitations
 

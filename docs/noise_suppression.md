@@ -6,15 +6,16 @@ OpenVINO models (`enc`, `erb_dec`, `df_dec`) and 30-second model segments with
 10-second crossfades. It is intended for speech with background noise.
 
 The adapter is under validation. A short synthetic OpenVINO CPU inference and
-the Linux native command handoff passed. One short WSL Audacity 4 CPU output
-passed listening review; broader speech quality and Intel GPU hardware still
-need testing. Keep the original track for comparison.
+the Linux native command handoff passed. Short Windows and WSL Audacity 4 CPU
+outputs passed listening review; broader speech quality and Intel GPU hardware
+still need testing. Keep the original track for comparison.
 
 An Audacity 4 noise suppression job completed under Ubuntu 22.04 on WSL 2 using
 an AMD A6-5400K CPU. The selected audio was 4.0 seconds, mono, 8 kHz; the
 30-second static model segment took about 5 minutes 43 seconds. It produced an
 output WAV. The listener reported that output was clean and clear of noise.
-A Windows Audacity 4 run remains to be checked. The dialog's **CPU** choice already selects
+A short Windows Audacity 4 CPU run also completed, and its output passed listening
+review. The dialog's **CPU** choice already selects
 the available processor, including AMD CPUs, through OpenVINO.
 
 The signal path follows [Intel's OpenVINO Audacity plugin](https://github.com/intel/openvino-plugins-ai-audacity),
