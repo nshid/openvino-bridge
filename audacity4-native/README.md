@@ -13,13 +13,17 @@ workflow.
 
 Noise Suppression now has a DeepFilterNet3 OpenVINO CPU worker and an Audacity 4
 effect adapter. A short synthetic model run and native command handoff passed;
-speech quality and the Audacity UI still need validation. The dialog offers
-CPU or Intel OpenVINO GPU and writes a new track at the source sample rate.
+one short WSL Audacity 4 CPU result passed listening review. Windows Audacity 4
+validation remains. The dialog offers CPU or Intel OpenVINO GPU and writes a
+new track at the source sample rate.
 Install the `deepfilternet3` model directory under the configured `model_root`.
 The Linux installer prepares a separate OpenVINO environment when AudioSR uses
 an upstream PyTorch backend. See [noise suppression](../docs/noise_suppression.md).
 
 Build the native library with `build.ps1` from a Visual Studio Developer
-PowerShell, or with `build_linux.sh` on Linux. The Linux development installer
-is `install_linux.sh`; see [Linux setup](../docs/linux.md). A general Windows
-installer and release packages are still planned.
+PowerShell with the Windows SDK, or with `build_linux.sh` on Linux. The Linux
+development installer is `install_linux.sh`; see [Linux setup](../docs/linux.md).
+For a Windows denoiser test, run `install_windows_noise.ps1 -CheckOnly` and then
+`install_windows_noise.ps1` from a Developer PowerShell. It creates a separate
+noise extension and Python environment without replacing the AudioSR extension.
+A general Windows installer and release packages are still planned.
