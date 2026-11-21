@@ -26,18 +26,39 @@ if (-not $NativeDll) {
     $NativeDll = Join-Path $PSScriptRoot 'build\windows\x86_64\openvino_bridge_native.dll'
 }
 $nativeReady = Test-Path -LiteralPath $NativeDll -PathType Leaf
+$sdkRoots = @()
+if ($env:WindowsSdkDir) { $sdkRoots += $env:WindowsSdkDir }
+foreach ($key in @('HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots',
+                   'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows Kits\Installed Roots')) {
+    if (Test-Path -LiteralPath $key) {
+        $installed = Get-ItemProperty -LiteralPath $key
+        foreach ($property in @('KitsRoot10', 'KitsRoot11')) {
+            if ($installed.$property) { $sdkRoots += $installed.$property }
+        }
+    }
+}
+if (${env:ProgramFiles(x86)}) {
+    $sdkRoots += Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10'
+    $sdkRoots += Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\11'
+}
+$sdkRoot = $null
+foreach ($root in ($sdkRoots | Select-Object -Unique)) {
+    $header = Get-ChildItem -Path (Join-Path $root 'Include\*\um\windows.h') -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    $library = Get-ChildItem -Path (Join-Path $root 'Lib\*\um\x64\kernel32.lib') -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($header -and $library) { $sdkRoot = $root; break }
+}
 $sdkReady = [bool](Get-Command cl.exe -ErrorAction SilentlyContinue) -and
-    [bool](Get-ChildItem -Path @(
-        (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Include\*\um\windows.h'),
-        (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\11\Include\*\um\windows.h')
-    ) -ErrorAction SilentlyContinue | Select-Object -First 1)
+    [bool]$sdkRoot -and [bool]$env:INCLUDE -and [bool]$env:LIB
 
 Write-Host "Audacity extension: $AudioSrExtension"
 Write-Host "Noise extension target: $target"
 Write-Host "Model files: $models"
 Write-Host "Runtime: $RuntimeDir"
 Write-Host "Native DLL ready: $nativeReady"
-Write-Host "MSVC and Windows SDK ready: $sdkReady"
+Write-Host "Windows SDK root: $sdkRoot"
+Write-Host "Developer PowerShell build environment ready: $sdkReady"
 if ($CheckOnly) { return }
 if (-not $sdkReady -and -not $nativeReady) {
     throw 'Install the Windows SDK through Visual Studio Installer, then run this installer from a Developer PowerShell. The existing AudioSR DLL predates noise suppression.'
