@@ -17,8 +17,8 @@ exports.createEffect = function () {
         parameters: function () {
             return [
                 { id: "device", name: "OpenVINO device", type: "enum", defaultValue: "CPU",
-                  choices: [{ token: "CPU", name: "CPU (AMD or Intel)" }, { token: "GPU", name: "Intel GPU" }],
-                  description: "Choose an installed OpenVINO device. AMD GPU is not supported by this effect yet." },
+                  choices: [{ token: "CPU", name: "CPU" }, { token: "GPU", name: "Intel GPU" }],
+                  description: "Choose an installed OpenVINO device." },
                 { id: "preventSystemSleep", name: "Prevent system sleep", type: "bool",
                   defaultValue: true, description: "Keep the computer awake while this job runs." }
             ];

@@ -31,7 +31,7 @@ licensing before publishing a release.
 Set `noise_suppression.openvino_python` in the extension's `bridge_config.json`
 to that environment's Python executable. Set `model_root` to the directory
 containing `deepfilternet3`. The Linux installer prepares a separate environment
-when the AudioSR backend is upstream PyTorch. Choose **CPU (AMD or Intel)** or
+when the AudioSR backend is upstream PyTorch. Choose **CPU** or
 **Intel GPU** in the effect dialog; GPU availability depends on OpenVINO and
 the installed driver. An AMD GPU backend for noise suppression has not been
 implemented, so the dialog does not offer that choice yet.
