@@ -42,7 +42,9 @@ def inventory(model_root: Path) -> dict:
         result[effect] = {
             "assets_present": not missing,
             "missing": missing,
-            "audacity4_adapter_implemented": False,
-            "inference_validated": False,
+            "audacity4_adapter_implemented": effect == "noise_suppression_deepfilternet3",
+            "inference_validated": effect == "noise_suppression_deepfilternet3",
         }
+        if effect == "noise_suppression_deepfilternet3":
+            result[effect]["validation_scope"] = "short synthetic OpenVINO CPU run; Audacity UI and speech quality pending"
     return result

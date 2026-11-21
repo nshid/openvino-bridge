@@ -1,6 +1,7 @@
 """Keep portable source separate from local fixtures and machine paths."""
 
 from pathlib import Path
+import json
 import re
 import subprocess
 import unittest
@@ -38,6 +39,17 @@ class RepositoryLayoutTests(unittest.TestCase):
             content = path.read_text(encoding="utf-8-sig")
             with self.subTest(path=relative):
                 self.assertIsNone(WORKSTATION_PATHS.search(content))
+
+    def test_effect_manifests_register_one_effect_each(self):
+        manifests = [json.loads((ROOT / "audacity4-native" / name).read_text(encoding="utf-8"))
+                     for name in ("manifest.json", "manifest_noise.json")]
+        self.assertEqual(len({item["uri"] for item in manifests}), 2)
+        effects = [item["contributes"]["audacity.effects"][0] for item in manifests]
+        self.assertTrue(all(len(item["contributes"]["audacity.effects"]) == 1
+                            for item in manifests))
+        self.assertEqual(len({effect["id"] for effect in effects}), 2)
+        for effect in effects:
+            self.assertTrue((ROOT / "audacity4-native" / effect["script"]).is_file())
 
 
 if __name__ == "__main__":

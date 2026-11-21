@@ -1,6 +1,7 @@
 # Audacity 4 extension
 
-`manifest.json` registers the available effects. `effects/` contains their
+`manifest.json` registers Super Resolution and `manifest_noise.json` registers
+Noise Suppression as a separate extension so Audacity discovers both. `effects/` contains their
 dialogs and `native/` contains the platform handoff library. Model workers
 are organized under the repository's top-level `effects/` directory.
 

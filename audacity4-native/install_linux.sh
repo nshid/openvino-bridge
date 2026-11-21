@@ -81,6 +81,7 @@ audio_sr_source="$project/effects/audio_sr"
 data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
 runtime_dir="${runtime_dir:-$data_home/openvino-bridge-runtime}"
 extension_dir="${extension_dir:-$data_home/Audacity/Audacity4/extensions/openvino-bridge}"
+noise_extension_dir="${extension_dir}-noise-suppression"
 previous_config="$extension_dir/bridge_config.json"
 if [[ -f "$previous_config" ]]; then
     mapfile -t previous < <(python3 - "$previous_config" <<'PY'
@@ -341,7 +342,11 @@ backup_root="$runtime_dir/extension-backups"
 mkdir -p -- "$job_root" "$extension_parent"
 [[ -w "$job_root" ]] || { echo "Job directory is not writable: $job_root" >&2; exit 2; }
 stage="$(mktemp -d -- "$extension_parent/.openvino-bridge-stage.XXXXXXXX")"
-cleanup() { [[ -z "${stage:-}" ]] || rm -rf -- "$stage"; }
+noise_stage=''
+cleanup() {
+    [[ -z "${stage:-}" ]] || rm -rf -- "$stage"
+    [[ -z "${noise_stage:-}" ]] || rm -rf -- "$noise_stage"
+}
 trap cleanup EXIT
 mkdir -p -- "$stage/effects" "$stage/platform/linux/x86_64"
 bash "$source_dir/build_linux.sh" "$stage/platform/linux/x86_64/openvino_bridge_native.so"
@@ -437,10 +442,15 @@ path.write_text(json.dumps(config, indent=2) + '\n', encoding='utf-8')
 PY
 "$python" "$source_dir/../tests/test_native.py" "$stage/platform/linux/x86_64/openvino_bridge_native.so"
 "$python" "$stage/ov_bridge.py" --config "$stage/bridge_config.json" diagnostics
+# Audacity 4 discovers one effect from each extension manifest. Give the
+# denoiser its own extension identity while reusing the tested bridge bundle.
+noise_stage="$(mktemp -d -- "$extension_parent/.openvino-bridge-noise-stage.XXXXXXXX")"
+cp -a -- "$stage/." "$noise_stage/"
+cp -- "$source_dir/manifest_noise.json" "$noise_stage/manifest.json"
 mkdir -p -- "$backup_root"
 # Older installer versions left backups beside the active extension. Audacity
 # scans that directory and treats each backup manifest as another extension.
-for old_backup in "$extension_dir".backup-*; do
+for old_backup in "$extension_dir".backup-* "$noise_extension_dir".backup-*; do
     [[ -d "$old_backup" ]] || continue
     archived="$backup_root/$(basename -- "$old_backup")"
     if [[ -e "$archived" ]]; then
@@ -450,21 +460,40 @@ for old_backup in "$extension_dir".backup-*; do
     echo "Archived old extension backup: $archived"
 done
 backup=''
+noise_backup=''
 if [[ -e "$extension_dir" ]]; then
     backup="$backup_root/$(basename -- "$extension_dir").backup-$(date +%Y%m%d-%H%M%S)-$$"
     [[ ! -e "$backup" ]] || { echo "Backup path exists: $backup" >&2; exit 2; }
     mv -- "$extension_dir" "$backup"
     echo "Previous extension backed up: $backup"
 fi
+if [[ -e "$noise_extension_dir" ]]; then
+    noise_backup="$backup_root/$(basename -- "$noise_extension_dir").backup-$(date +%Y%m%d-%H%M%S)-$$"
+    [[ ! -e "$noise_backup" ]] || { echo "Backup path exists: $noise_backup" >&2; exit 2; }
+    mv -- "$noise_extension_dir" "$noise_backup"
+    echo "Previous noise extension backed up: $noise_backup"
+fi
 if ! mv -- "$stage" "$extension_dir"; then
     if [[ -n "$backup" && ! -e "$extension_dir" ]]; then
         mv -- "$backup" "$extension_dir"
+    fi
+    if [[ -n "$noise_backup" && ! -e "$noise_extension_dir" ]]; then
+        mv -- "$noise_backup" "$noise_extension_dir"
     fi
     echo 'Could not install the new extension; restored the previous one.' >&2
     exit 1
 fi
 stage=''
+if ! mv -- "$noise_stage" "$noise_extension_dir"; then
+    mv -- "$extension_dir" "$backup_root/$(basename -- "$extension_dir").failed-$(date +%Y%m%d-%H%M%S)-$$"
+    if [[ -n "$backup" ]]; then mv -- "$backup" "$extension_dir"; fi
+    if [[ -n "$noise_backup" ]]; then mv -- "$noise_backup" "$noise_extension_dir"; fi
+    echo 'Could not install noise suppression; restored the previous extensions.' >&2
+    exit 1
+fi
+noise_stage=''
 echo "Installed: $extension_dir"
+echo "Installed: $noise_extension_dir"
 echo "Jobs: $job_root"
 if [[ "$device" == DML ]]; then
     echo "DirectML AudioSR window size: $dml_window_seconds seconds."

@@ -1,0 +1,24 @@
+{
+  "uri": "muse://extensions/openvino-bridge-noise-suppression",
+  "type": "macros",
+  "title": "OpenVINO Bridge Noise Suppression",
+  "description": "DeepFilterNet3 speech noise suppression for Audacity 4.",
+  "category": "audio",
+  "version": "0.3.1",
+  "apiversion": 2,
+  "ui_context": "ProjectOpened",
+  "actions": [],
+  "contributes": {
+    "audacity.effects": [
+      {
+        "id": "openvino-bridge-noise-suppression",
+        "title": "OpenVINO Noise Suppression",
+        "description": "Reduce speech background noise with DeepFilterNet3 as a new track.",
+        "vendor": "OpenVINO Bridge",
+        "group": "effect",
+        "script": "effects/noise_suppression.js",
+        "factory": "createEffect"
+      }
+    ]
+  }
+}

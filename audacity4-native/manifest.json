@@ -18,15 +18,6 @@
         "group": "effect",
         "script": "effects/super_resolution.js",
         "factory": "createEffect"
-      },
-      {
-        "id": "openvino-bridge-noise-suppression",
-        "title": "OpenVINO Noise Suppression",
-        "description": "Reduce speech background noise with DeepFilterNet3 as a new track.",
-        "vendor": "OpenVINO Bridge",
-        "group": "effect",
-        "script": "effects/noise_suppression.js",
-        "factory": "createEffect"
       }
     ]
   }
