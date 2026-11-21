@@ -9,6 +9,13 @@ The adapter is under validation. A short synthetic OpenVINO CPU inference and
 the Linux native command handoff passed. Speech listening quality and Intel GPU
 hardware still need testing. Keep the original track for comparison.
 
+An Audacity 4 noise suppression job completed under Ubuntu 22.04 on WSL 2 using
+an AMD A6-5400K CPU. The selected audio was 4.0 seconds, mono, 8 kHz; the
+30-second static model segment took about 5 minutes 43 seconds. It produced an
+output WAV; listening quality and a Windows
+Audacity 4 run remain to be checked. The dialog's **CPU** choice already selects
+the available processor, including AMD CPUs, through OpenVINO.
+
 The signal path follows [Intel's OpenVINO Audacity plugin](https://github.com/intel/openvino-plugins-ai-audacity),
 whose DeepFilterNet3 source is licensed GPL-3.0-only. Review the project's
 licensing before publishing a release.

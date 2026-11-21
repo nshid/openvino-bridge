@@ -46,5 +46,5 @@ def inventory(model_root: Path) -> dict:
             "inference_validated": effect == "noise_suppression_deepfilternet3",
         }
         if effect == "noise_suppression_deepfilternet3":
-            result[effect]["validation_scope"] = "short synthetic OpenVINO CPU run; Audacity UI and speech quality pending"
+            result[effect]["validation_scope"] = "short synthetic OpenVINO CPU and Audacity 4 WSL CPU runs; speech quality and Windows Audacity test pending"
     return result

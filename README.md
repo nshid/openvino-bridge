@@ -9,7 +9,7 @@ testing. The project is not affiliated with Audacity, Intel, or AudioSR.
 
 ## Contents
 
-- [Effects and GPU support](#effects-and-gpu-support)
+- [Effects and device support](#effects-and-device-support)
 - [Installation](#installation)
 - [Using AudioSR](#using-audiosr)
 - [Noise suppression](#noise-suppression)
@@ -18,16 +18,16 @@ testing. The project is not affiliated with Audacity, Intel, or AudioSR.
 - [Support the project](#support-the-project)
 - [Upstream projects](#upstream-projects)
 
-## Effects and GPU support
+## Effects and device support
 
-| Effect | Windows | Linux | AMD GPU | Intel GPU |
-| --- | --- | --- | --- | --- |
-| AudioSR Basic | Audacity 4 adapter working | Audacity 4 source build working; WSL 2 DirectML full-song CLI tested | DirectML on Windows and WSL 2; RX 550 tested | OpenVINO GPU route available |
-| AudioSR Speech | Audacity 4 adapter available | OpenVINO CPU source build available | GPU route not validated | OpenVINO GPU route available |
-| DeepFilterNet3 noise suppression | CPU worker passed a short model run; Audacity adapter under test | Installer and adapter under test | CPU path available; AMD GPU path unavailable through OpenVINO | OpenVINO GPU route implemented; hardware validation pending |
-| HTDemucs music separation | Planned | Planned | Pending | Pending |
-| Whisper transcription | Planned | Planned | Pending | Pending |
-| Music generation | Planned | Planned | Pending | Pending |
+| Effect | Windows | Linux | AMD CPU | AMD GPU | Intel GPU |
+| --- | --- | --- | --- | --- | --- |
+| AudioSR Basic | Audacity 4 adapter working | Audacity 4 source build working; WSL 2 DirectML full-song CLI tested | CPU route available; full-song CPU test pending | DirectML on Windows and WSL 2; RX 550 tested | OpenVINO GPU route available |
+| AudioSR Speech | Audacity 4 adapter available | OpenVINO CPU source build available | CPU route available; validation pending | GPU route not validated | OpenVINO GPU route available |
+| DeepFilterNet3 noise suppression | CPU worker passed a short model run; Windows Audacity 4 test pending | WSL 2 Audacity 4 CPU job completed; listening review pending | AMD A6-5400K CPU job completed under WSL 2 | AMD GPU route unavailable through OpenVINO | OpenVINO GPU route implemented; hardware validation pending |
+| HTDemucs music separation | Planned | Planned | Pending | Pending | Pending |
+| Whisper transcription | Planned | Planned | Pending | Pending | Pending |
+| Music generation | Planned | Planned | Pending | Pending | Pending |
 
 On WSL 2, AudioSR Basic uses PyTorch with DirectML on the tested AMD GPU; the
 Windows bridge uses compiled DirectML models. WSL 2 reaches the Windows GPU
