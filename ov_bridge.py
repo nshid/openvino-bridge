@@ -29,7 +29,7 @@ if _SOURCE_NOISE_SUPPRESSION.is_dir():
 from awake_clock import seconds as awake_seconds
 from audio_sr_eta_history import HISTORY_NAME, record_success
 from job_expiry import job_lock, plugin_job_root, prune_expired_jobs
-from job_sleep_guard import hold_job_awake
+from job_sleep_guard import _is_wsl, hold_job_awake
 
 
 def _audio_sr_file(name: str) -> Path:
@@ -719,9 +719,12 @@ def main() -> int:
                         help="Use a registered DirectML diffusion model for this job")
     parser.add_argument("--prevent-sleep-during-job", choices=("on", "off"),
                         help="Override the per-job system sleep guard")
-    parser.add_argument("--model", choices=("basic", "speech", "noise"), default="basic")
-    parser.add_argument("--device", choices=("CPU", "GPU"),
-                        help="OpenVINO device for noise suppression")
+    parser.add_argument("--model", choices=("basic", "speech", "noise", "music", "whisper"), default="basic")
+    parser.add_argument("--device", choices=("CPU", "GPU", "DML"),
+                        help="Device for noise suppression or music separation")
+    parser.add_argument("--speaker-labels", choices=("on", "off"), default="off")
+    parser.add_argument("--speaker-prefix", default="Speaker")
+    parser.add_argument("--match-speakers", choices=("on", "off"), default="off")
     parser.add_argument("--output-rms", choices=("off", "intel-per-channel"),
                         help="Match source RMS per channel and window, as in Intel AudioSR")
     parser.add_argument("--seed", type=int, help="Override AudioSR random seed")
@@ -738,6 +741,87 @@ def main() -> int:
 
     if args.command == "diagnostics":
         return diagnostics(config)
+    if args.command == "transcribe":
+        if not args.input or not args.output or args.output.suffix.lower() != ".json":
+            parser.error("transcribe requires --input WAV and --output JSON")
+        ts = config.get("transcription", {})
+        if not isinstance(ts, dict):
+            raise ValueError("transcription config must be an object")
+        match_speakers = args.match_speakers == "on"
+        speakers = args.speaker_labels == "on" or match_speakers
+        device = args.device or "CPU"
+        if device not in ("CPU", "GPU"):
+            raise ValueError("Transcription device must be CPU or Intel GPU")
+        model_name = "ggml-small.en-tdrz.bin" if speakers else "ggml-base.bin"
+        model = Path(ts.get("model_root", "")) / model_name
+        if not model.is_file():
+            raise FileNotFoundError(f"Whisper model missing: {model_name}")
+        speaker_model = Path(ts.get("speaker_embedding_model", "")) if match_speakers else None
+        if match_speakers and not speaker_model.is_file():
+            raise FileNotFoundError("The WeSpeaker ONNX model is not installed")
+        hours = ts.get("max_job_duration_hours", 12)
+        enabled = (args.prevent_sleep_during_job == "on" if args.prevent_sleep_during_job
+                   is not None else ts.get("prevent_sleep_during_job", True))
+        if (not isinstance(enabled, bool) or isinstance(hours, bool)
+                or not isinstance(hours, (int, float)) or not 0 < hours <= 168):
+            raise ValueError("Invalid transcription sleep or duration settings")
+        from effects.transcription.whisper_worker import run as run_whisper
+        outcome = {}
+        with hold_job_awake(args.output.parent.name, enabled, hours, outcome):
+            run_whisper(args.input, args.output, model, speakers=speakers,
+                        prefix=args.speaker_prefix, threads=args.threads or 2,
+                        openvino_device="GPU" if device == "GPU" else None,
+                        match_speakers=match_speakers, speaker_model=speaker_model)
+            outcome["code"] = 0
+            return 0
+    if args.command == "separate":
+        if not args.input or not args.output:
+            parser.error("separate requires --input and --output")
+        ms = config.get("music_separation", {})
+        if not isinstance(ms, dict):
+            raise ValueError("music_separation config must be an object")
+        device = args.device or ms.get("device", "CPU")
+        wsl_directml = device == "DML" and os.name != "nt"
+        if device not in ("CPU", "DML", "GPU") or (wsl_directml and
+                (not _is_wsl() or ms.get("wsl_directml") is not True)):
+            raise ValueError("Music separation DirectML requires Windows or a configured WSL interop route")
+        if args.output.name != "drums.wav":
+            raise ValueError("Music separation output must be drums.wav in the job directory")
+        hours = ms.get("max_job_duration_hours", 12)
+        enabled = (args.prevent_sleep_during_job == "on" if args.prevent_sleep_during_job
+                   is not None else ms.get("prevent_sleep_during_job", True))
+        if (not isinstance(enabled, bool) or isinstance(hours, bool)
+                or not isinstance(hours, (int, float)) or not 0 < hours <= 168):
+            raise ValueError("Invalid music separation sleep or duration settings")
+        outcome = {}
+        with hold_job_awake(args.output.parent.name, enabled, hours, outcome):
+            if device == "GPU":
+                model_root = Path(ms.get("openvino_model_root", ""))
+                openvino_python = Path(ms.get("openvino_python", ""))
+                if (not (model_root / "htdemucs_v4.xml").is_file()
+                        or not (model_root / "htdemucs_v4.bin").is_file()
+                        or not openvino_python.is_file()):
+                    raise FileNotFoundError("Intel GPU HTDemucs model or OpenVINO Python is missing")
+                if openvino_python.resolve() != Path(sys.executable).resolve():
+                    raise ValueError("Intel GPU OpenVINO environment must match the bridge Python")
+                from effects.music_separation.htdemucs_worker import separate as separate_openvino
+                separate_openvino(args.input, args.output.parent, model_root, "GPU")
+            else:
+                suffix = "dml" if device == "DML" else "cpu"
+                model = Path(ms.get(f"onnx_model_{suffix}", ""))
+                inference_python = Path(ms.get(f"onnx_python_{suffix}", ""))
+                if not model.is_file() or not inference_python.is_file():
+                    raise FileNotFoundError("Music separation ONNX model or inference Python is missing")
+                from effects.music_separation.htdemucs_onnx_worker import run as run_htdemucs
+                from argparse import Namespace
+                run_htdemucs(Namespace(input=args.input, output_dir=args.output.parent,
+                                       model=model, inference_python=inference_python,
+                                       provider=suffix, max_seconds=int(hours * 3600),
+                                       window_timeout=int(ms.get("window_timeout_seconds", 240)),
+                                       prevent_system_sleep="on" if enabled else "off",
+                                       wsl_directml=wsl_directml))
+            outcome["code"] = 0
+            return 0
     if args.command == "denoise":
         if not args.input or not args.output:
             parser.error("denoise requires --input and --output")

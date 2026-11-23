@@ -1,9 +1,9 @@
 # OpenVINO Bridge for Audacity 4
 
 An independent project bringing OpenVINO audio effects to Audacity 4 on Windows
-and Linux. AudioSR Super Resolution is the first working bridge effect. A
-DeepFilterNet3 speech noise suppression works in short Audacity 4 CPU tests on
-Windows and Linux. This
+and Linux. AudioSR Super Resolution, DeepFilterNet3 noise suppression,
+HTDemucs music separation, and Whisper transcription have passed Audacity 4
+tests on Windows and Ubuntu under WSL 2. This
 private repository is in development; installers will appear on
 [Releases](https://github.com/nshid/openvino-bridge/releases) after clean-machine
 testing. The project is not affiliated with Audacity, Intel, or AudioSR.
@@ -15,6 +15,7 @@ testing. The project is not affiliated with Audacity, Intel, or AudioSR.
 - [Using AudioSR](#using-audiosr)
 - [Noise suppression](#noise-suppression)
 - [Music separation development](#music-separation-development)
+- [Whisper transcription](#whisper-transcription)
 - [Validation and limitations](#validation-and-limitations)
 - [Documentation and development](#documentation-and-development)
 - [Support the project](#support-the-project)
@@ -27,8 +28,8 @@ testing. The project is not affiliated with Audacity, Intel, or AudioSR.
 | AudioSR Basic | Audacity 4 adapter working | Audacity 4 source build working; WSL 2 DirectML full-song CLI tested | CPU route available; full-song CPU test pending | DirectML on Windows and WSL 2; RX 550 tested | OpenVINO GPU route available |
 | AudioSR Speech | Audacity 4 adapter available | OpenVINO CPU source build available | CPU route available; validation pending | GPU route not validated | OpenVINO GPU route available |
 | DeepFilterNet3 noise suppression | Short Audacity 4 CPU job completed; output passed listening review | WSL 2 Audacity 4 CPU job completed; short output passed listening review | AMD A6-5400K CPU job completed under WSL 2 | AMD GPU route unavailable through OpenVINO | OpenVINO GPU route implemented; hardware validation pending |
-| HTDemucs music separation | Standalone worker under validation; no Audacity 4 adapter yet | Standalone worker under validation; no Audacity 4 adapter yet | Model inference not yet validated | OpenVINO GPU produced nonfinite output; DirectML ONNX session failed on tested RX 550 | Intel's Audacity 3 plugin supports OpenVINO GPU; Audacity 4 bridge pending |
-| Whisper transcription | Planned | Planned | Pending | Pending | Pending |
+| HTDemucs music separation | Short Audacity 4 AMD GPU job added four stems; RX 550 DirectML full-song standalone test passed | WSL 2 Audacity 4 CPU job completed; Windows DirectML handoff available for AMD GPU trial | ONNX CPU two-window four-stem output validated on Windows and WSL 2 | Windows RX 550 Audacity 4 short job passed; WSL 2 AMD GPU GUI test pending | OpenVINO GPU choice wired when models and runtime are installed; Audacity 4 Intel hardware validation pending |
+| Whisper transcription | CPU transcription, timed labels, and returning-speaker matching tested in Audacity 4 | CPU transcription and returning-speaker matching tested in Ubuntu WSL 2 Audacity 4 | Tested on an AMD CPU under WSL 2 | No GPU route validated | OpenVINO GPU binding pending |
 | Music generation | Planned | Planned | Pending | Pending | Pending |
 
 On WSL 2, AudioSR Basic uses PyTorch with DirectML on the tested AMD GPU; the
@@ -78,10 +79,28 @@ checks; short Windows and WSL Audacity 4 CPU clips passed listening review. Inte
 
 ## Music separation development
 
-An isolated HTDemucs v4 OpenVINO worker is being validated before its Audacity 4
-effect is exposed. The model's fixed 7.8-second input makes even short CPU
+The HTDemucs Audacity 4 extension adds drums, bass, other, and vocals tracks
+from a selected 44.1 kHz stereo track. Windows offers CPU, AMD GPU, and an
+Intel GPU route when OpenVINO assets are configured. Linux offers CPU and can
+expose Intel GPU when the same assets are available. WSL 2 can expose AMD GPU
+when the installed Windows DirectML worker passes an interop preflight; this
+uses the Windows driver and is not native Linux AMD GPU support. The Windows AMD GPU
+Audacity 4 short job added four tracks. The Windows DirectML worker completed a
+136.68-second standalone song, and a short WSL 2 CPU output matched the
+Windows CPU output sample for sample. The Linux CPU GUI job completed; WSL 2
+AMD GPU and Intel GPU hardware tests remain. The fixed 7.8-second model input makes even short CPU
 trials costly. See the [music separation notes](docs/music_separation.md) for
-the current test scope and model requirements.
+setup and limits.
+
+## Whisper transcription
+
+The transcription extension adds timed labels to the project. Ordinary
+transcription and optional returning-speaker matching completed in Windows
+and Ubuntu WSL 2 Audacity 4 on a reviewed two-speaker recording. The matching
+option reused the correct speaker numbers when voices returned. The current
+installer uses CPU inference; Intel GPU transcription still requires an
+OpenVINO-enabled Whisper binding and hardware validation. See the
+[transcription guide](docs/transcription.md) for installation and limitations.
 
 ## Validation and limitations
 

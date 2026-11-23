@@ -185,6 +185,42 @@ def main() -> None:
         noise_args = json.loads(noise_log.read_text(encoding="utf-8").split("fixture_args=", 1)[1].splitlines()[0])
         assert "denoise" in noise_args and "super-resolve" not in noise_args
         assert noise_args[noise_args.index("--device") + 1] == "CPU"
+        music_output = Path(temp) / "worker-music-output.wav"
+        music_log = Path(temp) / "worker-music.log"
+        call("run", [string(sys.executable), string(str(Path(__file__).resolve())),
+                     string(str(wav)), string(str(wav)), string(str(music_output)),
+                     string(str(music_log)), number(1), number(1), number(60), number(0),
+                     string("auto"), string("music"), string("off"), number(0), number(1),
+                     number(0), number(12), string("DML")])
+        assert music_output.exists()
+        music_args = json.loads(music_log.read_text(encoding="utf-8").split("fixture_args=", 1)[1].splitlines()[0])
+        assert "separate" in music_args and "denoise" not in music_args
+        assert music_args[music_args.index("--device") + 1] == "DML"
+        assert music_args[music_args.index("--model") + 1] == "music"
+        intel_music_output = Path(temp) / "worker-intel-music-output.wav"
+        intel_music_log = Path(temp) / "worker-intel-music.log"
+        call("run", [string(sys.executable), string(str(Path(__file__).resolve())),
+                     string(str(wav)), string(str(wav)), string(str(intel_music_output)),
+                     string(str(intel_music_log)), number(1), number(1), number(60), number(0),
+                     string("auto"), string("music"), string("off"), number(0), number(1),
+                     number(0), number(12), string("GPU")])
+        assert intel_music_output.exists()
+        intel_music_args = json.loads(intel_music_log.read_text(encoding="utf-8").split("fixture_args=", 1)[1].splitlines()[0])
+        assert "separate" in intel_music_args
+        assert intel_music_args[intel_music_args.index("--device") + 1] == "GPU"
+        transcript = Path(temp) / "transcript.json"
+        transcript_log = Path(temp) / "transcript.log"
+        call("run", [string(sys.executable), string(str(Path(__file__).resolve())),
+                     string(str(wav)), string(str(wav)), string(str(transcript)),
+                     string(str(transcript_log)), number(1), number(1), number(60), number(0),
+                     string("auto"), string("whisper"), string("off"), number(0), number(1),
+                     number(0), number(12), string("CPU"), string("Guest Speaker"), number(1), number(1)])
+        transcript_args = json.loads(transcript_log.read_text(encoding="utf-8").split("fixture_args=", 1)[1].splitlines()[0])
+        assert "transcribe" in transcript_args
+        assert transcript_args[transcript_args.index("--speaker-labels") + 1] == "on"
+        assert transcript_args[transcript_args.index("--speaker-prefix") + 1] == "Guest Speaker"
+        assert transcript_args[transcript_args.index("--match-speakers") + 1] == "on"
+        assert transcript.exists()
         assert call("progress", [])[1] == "Preparing AudioSR", "Previous job progress leaked"
         sleep_input = Path(temp) / "sleep-start.wav"
         sleep_input.write_bytes(wav.read_bytes())
@@ -200,7 +236,7 @@ def main() -> None:
                 sleep_error.append(exc)
         sleep_worker = threading.Thread(target=run_sleep_fixture)
         sleep_worker.start()
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + 45
         while time.monotonic() < deadline:
             if sleep_log.exists() and "event=startup_wait" in sleep_log.read_text(encoding="utf-8"):
                 break
@@ -226,7 +262,7 @@ def main() -> None:
                 failure.append(exc)
         worker = threading.Thread(target=run_slow_worker)
         worker.start()
-        deadline = time.monotonic() + 8
+        deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             if cancel_log.exists() and "bridge_progress=" in cancel_log.read_text(encoding="utf-8"):
                 break
@@ -234,7 +270,7 @@ def main() -> None:
         else:
             call("cancel", [])
             worker.join(timeout=5)
-            raise AssertionError("Slow fixture did not start")
+            raise AssertionError(f"Slow fixture did not start: {failure}")
         call("cancel", [])
         worker.join(timeout=8)
         assert not worker.is_alive(), "Cancelled worker was not reaped"

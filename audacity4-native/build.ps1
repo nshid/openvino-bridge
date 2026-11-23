@@ -8,6 +8,7 @@ if (-not $OutputPath) {
 }
 $OutputPath = [System.IO.Path]::GetFullPath($OutputPath)
 $SourcePath = Join-Path $SourceDir 'native\openvino_bridge_native.cpp'
+$ImportLibrary = Join-Path $BuildDir ('openvino_bridge_native.' + [guid]::NewGuid().ToString('N') + '.lib')
 
 if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
     throw 'MSVC cl.exe is unavailable. Run this from a Visual Studio Developer PowerShell with the Windows SDK installed.'
@@ -29,9 +30,15 @@ New-Item -ItemType Directory -Force -Path $BuildDir, (Split-Path -Parent $Output
 Push-Location $BuildDir
 try {
     & cl.exe /nologo /std:c++17 /EHsc /O2 /LD /W4 "/Fo:$BuildDir\openvino_bridge_native.obj" `
-        $SourcePath /link "/OUT:$OutputPath" "/IMPLIB:$BuildDir\openvino_bridge_native.lib"
+        $SourcePath /link "/OUT:$OutputPath" "/IMPLIB:$ImportLibrary"
     if ($LASTEXITCODE -ne 0) { throw "Native extension build failed ($LASTEXITCODE)" }
 } finally {
     Pop-Location
+}
+$bytes = [System.IO.File]::ReadAllBytes($OutputPath)
+$peOffset = [System.BitConverter]::ToInt32($bytes, 0x3c)
+$machine = [System.BitConverter]::ToUInt16($bytes, $peOffset + 4)
+if ($machine -ne 0x8664) {
+    throw ('Native extension is not x64 (PE machine 0x{0:X4}). Activate the x64 Visual Studio developer shell with -Arch amd64 and rebuild.' -f $machine)
 }
 Write-Host "Built $OutputPath"

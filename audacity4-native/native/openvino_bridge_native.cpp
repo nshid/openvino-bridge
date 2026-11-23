@@ -317,7 +317,7 @@ std::string resumableJob(const fs::path& fresh, int steps, int tileFrames,
 }
 int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
     if (cancelRequested.load()) return error(result, "AudioSR was cancelled");
-    if (n != 10 && n != 11 && n != 12 && n != 15 && n != 17 && n != 18)
+    if (n != 10 && n != 11 && n != 12 && n != 15 && n != 17 && n != 18 && n != 20 && n != 21)
         return error(result, "Invalid AudioSR run arguments", EXT_STATUS_INVALID_ARGUMENT);
     for (uint32_t i = 0; i < 6; ++i) if (!stringArg(a, n, i)) return error(result, "Invalid path", EXT_STATUS_INVALID_ARGUMENT);
     if (!numberArg(a, n, 6) || !numberArg(a, n, 7) || !numberArg(a, n, 8) || !numberArg(a, n, 9))
@@ -330,7 +330,9 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
     if (n >= 12 && (!stringArg(a, n, 11) ||
                     (std::string(a[11].as_string) != "basic" &&
                      std::string(a[11].as_string) != "speech" &&
-                     std::string(a[11].as_string) != "noise")))
+                     std::string(a[11].as_string) != "noise" &&
+                     std::string(a[11].as_string) != "music" &&
+                     std::string(a[11].as_string) != "whisper")))
         return error(result, "Invalid Super Resolution model", EXT_STATUS_INVALID_ARGUMENT);
     if (n >= 15 && (!stringArg(a, n, 12) ||
                     (std::string(a[12].as_string) != "on" && std::string(a[12].as_string) != "off") ||
@@ -344,17 +346,37 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
         || (a[15].as_number != 0 && a[15].as_number != 1)
         || a[16].as_number <= 0 || a[16].as_number > 168))
         return error(result, "Invalid AudioSR sleep or maximum duration settings", EXT_STATUS_INVALID_ARGUMENT);
-    if (n == 18 && (!stringArg(a, n, 17) ||
+    if (n >= 18 && (!stringArg(a, n, 17) ||
                     (std::string(a[17].as_string) != "CPU" &&
-                     std::string(a[17].as_string) != "GPU")))
-        return error(result, "Invalid noise suppression device", EXT_STATUS_INVALID_ARGUMENT);
+                     std::string(a[17].as_string) != "GPU" &&
+                     std::string(a[17].as_string) != "DML")))
+        return error(result, "Invalid bridge device", EXT_STATUS_INVALID_ARGUMENT);
     const double maxSeconds = (n >= 17 ? a[16].as_number : 12.0) * 3600.0;
     const int steps = static_cast<int>(a[6].as_number), threads = static_cast<int>(a[7].as_number);
     const int chunkTimeout = static_cast<int>(a[8].as_number);
     const bool resume = a[9].as_number == 1;
     const bool noise = n >= 12 && std::string(a[11].as_string) == "noise";
+    const bool music = n >= 12 && std::string(a[11].as_string) == "music";
+    const bool whisper = n >= 12 && std::string(a[11].as_string) == "whisper";
+    const std::string jobLabel = whisper ? "Whisper transcription" :
+        music ? "Music separation" : noise ? "Noise suppression" : "AudioSR";
+    if (n >= 20 && !whisper)
+        return error(result, "Unexpected transcription arguments", EXT_STATUS_INVALID_ARGUMENT);
+    if (n >= 18 && !noise && !music && !whisper)
+        return error(result, "Unexpected device override", EXT_STATUS_INVALID_ARGUMENT);
+    if (whisper && ((n != 20 && n != 21) || resume || steps != 1 ||
+                    std::string(a[17].as_string) == "DML" ||
+                    !stringArg(a, n, 18) || !numberArg(a, n, 19) ||
+                    (a[19].as_number != 0 && a[19].as_number != 1) ||
+                    (n == 21 && (!numberArg(a, n, 20) ||
+                                 (a[20].as_number != 0 && a[20].as_number != 1)))))
+        return error(result, "Invalid transcription run settings", EXT_STATUS_INVALID_ARGUMENT);
     if (noise && (n != 18 || resume || steps != 1))
         return error(result, "Invalid noise suppression run settings", EXT_STATUS_INVALID_ARGUMENT);
+    if (music && (n != 18 || resume || steps != 1))
+        return error(result, "Invalid music separation run settings", EXT_STATUS_INVALID_ARGUMENT);
+    if (noise && std::string(a[17].as_string) == "DML")
+        return error(result, "Invalid noise suppression device", EXT_STATUS_INVALID_ARGUMENT);
     if (steps < 1 || steps > 100 || threads < 1 || threads > 32 || chunkTimeout < 1 || chunkTimeout > 86400)
         return error(result, "Run settings out of range", EXT_STATUS_INVALID_ARGUMENT);
     const fs::path python = pathFromUtf8(a[0].as_string), script = pathFromUtf8(a[1].as_string);
@@ -367,7 +389,7 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
     bool waitFailed = false;
 #ifdef _WIN32
     std::wstring command = quote(python.wstring()) + L" " + quote(script.wstring()) + L" --config "
-        + quote(config.wstring()) + (noise ? L" denoise --input " : L" super-resolve --input ") + quote(input.wstring())
+        + quote(config.wstring()) + (noise ? L" denoise --input " : music ? L" separate --input " : whisper ? L" transcribe --input " : L" super-resolve --input ") + quote(input.wstring())
         + L" --output " + quote(output.wstring()) + L" --steps " + std::to_wstring(steps)
         + L" --threads " + std::to_wstring(threads) + L" --chunk-timeout-seconds " + std::to_wstring(chunkTimeout)
         + (resume ? L" --resume" : L"")
@@ -380,7 +402,10 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
              + L" --guidance " + std::to_wstring(a[14].as_number) : L"")
         + (n >= 17 ? L" --prevent-sleep-during-job "
              + std::wstring(a[15].as_number == 1 ? L"on" : L"off") : L"")
-        + (noise ? L" --device " + widen(a[17].as_string) : L"");
+        + (noise || music || whisper ? L" --device " + widen(a[17].as_string) : L"")
+        + (whisper ? L" --speaker-labels " + std::wstring(a[19].as_number == 1 ? L"on" : L"off")
+             + L" --speaker-prefix " + quote(widen(a[18].as_string))
+             + L" --match-speakers " + std::wstring(n == 21 && a[20].as_number == 1 ? L"on" : L"off") : L"");
     std::vector<wchar_t> mutableCommand(command.begin(), command.end());
     mutableCommand.push_back(L'\0');
     SECURITY_ATTRIBUTES attributes{};
@@ -448,7 +473,7 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
 #else
     std::vector<std::string> words = {
         pathUtf8(python), pathUtf8(script), "--config", pathUtf8(config),
-        noise ? "denoise" : "super-resolve", "--input", pathUtf8(input), "--output", pathUtf8(output),
+        noise ? "denoise" : music ? "separate" : whisper ? "transcribe" : "super-resolve", "--input", pathUtf8(input), "--output", pathUtf8(output),
         "--steps", std::to_string(steps), "--threads", std::to_string(threads),
         "--chunk-timeout-seconds", std::to_string(chunkTimeout)
     };
@@ -467,7 +492,12 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
         words.emplace_back("--prevent-sleep-during-job");
         words.emplace_back(a[15].as_number == 1 ? "on" : "off");
     }
-    if (noise) { words.emplace_back("--device"); words.emplace_back(a[17].as_string); }
+    if (noise || music || whisper) { words.emplace_back("--device"); words.emplace_back(a[17].as_string); }
+    if (whisper) {
+        words.emplace_back("--speaker-labels"); words.emplace_back(a[19].as_number == 1 ? "on" : "off");
+        words.emplace_back("--speaker-prefix"); words.emplace_back(a[18].as_string);
+        words.emplace_back("--match-speakers"); words.emplace_back(n == 21 && a[20].as_number == 1 ? "on" : "off");
+    }
     std::vector<char*> argv;
     for (auto& word : words) argv.push_back(word.data());
     argv.push_back(nullptr);
@@ -526,10 +556,13 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
 #endif
     if (timedOut) {
         logJobEvent(log, "timeout", 124);
-        return error(result, "AudioSR exceeded the configured maximum job duration. See " + pathUtf8(log));
+        return error(result, jobLabel + " exceeded the configured maximum job duration. See " + pathUtf8(log));
     }
     logJobEvent(log, waitFailed ? "wait_failure" : code == 0 ? "end" : code == 130 ? "cancel" : "failure", code);
-    if (waitFailed) return error(result, "AudioSR process wait failed. See " + pathUtf8(log));
+    if (waitFailed) return error(result, jobLabel + " process wait failed. See " + pathUtf8(log));
+    if (whisper && code == -1073741795)
+        return error(result, "Whisper stopped on an unsupported CPU instruction. "
+                             "Re-run the transcription installer to build a CPU-compatible runtime. See " + pathUtf8(log));
     if (code != 0) {
         std::ifstream failureLog(log, std::ios::binary | std::ios::ate);
         if (failureLog) {
@@ -546,7 +579,7 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
         }
     }
     if (code != 0 || !fs::is_regular_file(output)) {
-        return error(result, "AudioSR failed (exit " + std::to_string(code) + "). See " + pathUtf8(log));
+        return error(result, jobLabel + " failed (exit " + std::to_string(code) + "). See " + pathUtf8(log));
     }
     return okString(result, pathUtf8(output));
 }
