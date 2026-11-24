@@ -8,7 +8,8 @@ completed. The 21-second job generated 20 seconds, encoded the last five
 seconds as context, and generated one more second. The final 32 kHz mono WAV
 has 672,000 finite samples, a 0.762 peak, and 0.131 RMS. Its 20-second join
 has a 0.053 sample jump; the 250 ms RMS was 0.178 before and 0.239 after the
-join. Listening review of the join remains pending. Short Audacity 4 Windows
+join. A listener reported that the 20-second join sounded seamless. Short
+Audacity 4 Windows
 GUI generation was reported working. The five-minute continuation path is
 implemented but not validated end to end. Native Linux hardware, stereo, and
 GPU devices remain unvalidated.

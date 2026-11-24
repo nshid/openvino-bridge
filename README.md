@@ -99,7 +99,8 @@ The mono MusicGen CPU worker produced five- and six-second, 32 kHz standalone
 WAVs on Windows and one- and 21-second WAVs under Ubuntu WSL 2 from text
 prompts. The 21-second run crossed the first five-second-context continuation
 boundary; its WAV passed format, duration, finite-sample, and level checks.
-Listening review of that join remains pending. Short Audacity 4 GUI generation
+A listener reported that the 20-second join sounded seamless. Short Audacity 4
+GUI generation
 was reported working. The separate generator accepts one to 300 seconds on a
 new track. Five-minute runs, native Linux hardware, stereo, and GPU inference
 have not been validated. See the
