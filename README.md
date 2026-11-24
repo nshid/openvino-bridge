@@ -4,7 +4,7 @@ An independent project bringing OpenVINO audio effects to Audacity 4 on Windows
 and Linux. AudioSR Super Resolution, DeepFilterNet3 noise suppression,
 HTDemucs music separation, and Whisper transcription have passed Audacity 4
 tests on Windows and Ubuntu under WSL 2. This
-private repository is in development; installers will appear on
+project is in development; release installers will appear on
 [Releases](https://github.com/nshid/openvino-bridge/releases) after clean-machine
 testing. The project is not affiliated with Audacity, Intel, or AudioSR.
 
@@ -12,6 +12,7 @@ testing. The project is not affiliated with Audacity, Intel, or AudioSR.
 
 - [Effects and device support](#effects-and-device-support)
 - [Installation](#installation)
+- [Audacity 4 menus](#audacity-4-menus)
 - [Using AudioSR](#using-audiosr)
 - [Noise suppression](#noise-suppression)
 - [Music separation development](#music-separation-development)
@@ -44,19 +45,32 @@ device and precision combinations are described in the
 ## Installation
 
 No release installer is published yet. Install
-[Audacity 4](https://www.audacityteam.org/download/) first. The repository
-currently provides development builds:
+[Audacity 4](https://www.audacityteam.org/download/) first. Development bundle
+entry points install the selected effects into an existing AudioSR bridge:
 
-- **Windows:** See the [extension build guide](audacity4-native/README.md).
-  A general Windows installer for normal and portable Audacity builds is planned.
-- **Linux:** Follow the [Linux setup guide](docs/linux.md) for the Audacity 4
-  AppImage, model prerequisites, and `audacity4-native/install_linux.sh`.
-  The installer supports CPU, Intel OpenVINO GPU, and experimental upstream
-  PyTorch routes, including DirectML under WSL 2. Native Linux AMD and NVIDIA
-  GPU routes still need hardware validation.
+- **Windows:** Run `audacity4-native/install_bridge.ps1 -CheckOnly` from an x64
+  Visual Studio Developer PowerShell, then run it without `-CheckOnly`. The
+  existing AudioSR extension is preserved. See the
+  [bundle installation guide](docs/install_bundle.md) for model paths and
+  effect selection.
+- **Linux:** Follow the [Linux setup guide](docs/linux.md) to install AudioSR,
+  then run `bash audacity4-native/install_bridge.sh --check-only` and repeat
+  without `--check-only`. The bundle can refresh AudioSR and install the other
+  effects. Native Linux AMD and NVIDIA GPU routes still need hardware validation.
 
 Close Audacity before installing or updating the extension. Model weights,
 drivers, and job files live outside the repository and are not bundled here.
+
+## Audacity 4 menus
+
+Audio effects appear under **Effect → Extension → OpenVINO Bridge**:
+
+![OpenVINO Bridge effects in Audacity 4](docs/images/audacity4-effect-menu.png)
+
+Music generation appears under **Generate → Extension → OpenVINO Bridge** and
+does not require an existing audio track:
+
+![OpenVINO Bridge music generation in Audacity 4](docs/images/audacity4-generate-menu.png)
 
 ## Using AudioSR
 
@@ -133,9 +147,10 @@ source before using it in a final master.
 `audacity4-native/` contains the Audacity extension, `effects/` the model
 workers, `tests/` the automated checks, and `docs/` the guides. Isolated trials
 live in `experiments/`. Workstation-specific scripts and job data are excluded
-from Git. See [effect status](docs/effects.md) and
-[contributing](CONTRIBUTING.md). The wiki source is in `docs/`; a GitHub wiki
-will follow when the repository becomes public.
+from Git. See [effect status](docs/effects.md),
+[contributing](CONTRIBUTING.md), and the
+[public readiness checklist](docs/public_readiness.md). The wiki Home source is
+in `docs/Home.md`; a GitHub wiki will follow when the repository becomes public.
 
 ## Support the project
 

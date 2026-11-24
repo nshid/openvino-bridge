@@ -28,7 +28,10 @@ development installer is `install_linux.sh`; see [Linux setup](../docs/linux.md)
 For a Windows denoiser test, run `install_windows_noise.ps1 -CheckOnly` and then
 `install_windows_noise.ps1` from a Developer PowerShell. It creates a separate
 noise extension and Python environment without replacing the AudioSR extension.
-A general Windows installer and release packages are still planned.
+The development bundle entry points are `install_bridge.ps1` on Windows and
+`install_bridge.sh` on Linux. They dispatch the effect-specific installers;
+see [bundle installation](../docs/install_bundle.md). A clean-machine
+Windows AudioSR installer and release packages are still planned.
 
 Music Separation development installers are `install_windows_music.ps1` and
 `install_linux_music.sh`. They create a separate Audacity 4 extension and keep

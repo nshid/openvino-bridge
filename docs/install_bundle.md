@@ -1,0 +1,81 @@
+# Audacity 4 development bundle installer
+
+The bundle installers run the existing effect installers in order. They do not
+bundle model weights or Audacity itself. Close Audacity before installation.
+The current Windows bundle requires an existing AudioSR bridge configuration;
+the Linux bundle also uses the existing AudioSR configuration and can refresh
+that extension. These are development installers, not tested release packages.
+
+## Windows
+
+Use an x64 Visual Studio Developer PowerShell with the Windows SDK. The
+`-VsDevShell` option can activate one in the same session. From the repository
+root, check MusicGen prerequisites and then install:
+
+```powershell
+& .\audacity4-native\install_bridge.ps1 `
+  -Effects MusicGeneration `
+  -MusicGenModelRoot '<path-to-musicgen-models>' `
+  -VsDevShell '<path-to-Launch-VsDevShell.ps1>' -CheckOnly
+& .\audacity4-native\install_bridge.ps1 `
+  -Effects MusicGeneration `
+  -MusicGenModelRoot '<path-to-musicgen-models>' `
+  -VsDevShell '<path-to-Launch-VsDevShell.ps1>'
+```
+
+To select other effects, pass an array such as
+`-Effects NoiseSuppression,MusicSeparation,Transcription,MusicGeneration`.
+The default is all effects. Music separation needs `-MusicCpuModel` pointing
+to the ONNX export and its adjacent external weight data. Optional
+`-MusicDmlModel` supplies the DirectML export. `-WhisperModelRoot` overrides
+the Whisper model directory. `-RuntimeDir` and `-ExtensionRoot` override the
+user profile defaults. Windows AudioSR is detected and preserved; the bundle
+does not yet bootstrap it on a clean Windows machine.
+
+## Linux
+
+Install the AudioSR bridge first using the [Linux guide](linux.md). From the
+repository root, check MusicGen prerequisites and then install:
+
+```bash
+bash audacity4-native/install_bridge.sh --effects musicgen \
+  --musicgen-model-root '/path/to/musicgen' --check-only
+bash audacity4-native/install_bridge.sh --effects musicgen \
+  --musicgen-model-root '/path/to/musicgen'
+```
+
+Use `--effects audiosr,noise,music,transcription,musicgen` for the complete
+development bundle. `audiosr` or `noise` refreshes the base Linux installer,
+which installs noise suppression too. Music separation requires
+`--music-model /path/to/htdemucs_fwd.onnx` and its adjacent external weight
+data. `--whisper-model-root` and `--runtime-dir` override their defaults.
+Check-only mode reports selected assets without changing an extension. Each effect
+installer backs up its prior extension during an actual install.
+
+## Bundle validation
+
+The MusicGen selection completed a check-only and an actual reinstall through
+both bundle entry points on Windows and Ubuntu WSL 2. Both installed native
+libraries passed the Audacity 4 ABI and WAV handoff checks. Both also accepted
+the 15,000-token (300-second) setting boundary and rejected out-of-range
+values before launching a worker. The Windows all-effects check-only path
+completed with the current model assets. The Linux all-effects check-only path
+did not run because WSL timed out while creating its VM; the Linux MusicGen
+selection had already installed successfully.
+These installer checks do not establish a completed 300-second generation.
+
+## MusicGen duration and test status
+
+The Windows and Linux MusicGen dialogs accept **1–300 seconds** and both
+installers set a 36-hour maximum job duration. These are configured limits.
+The completed cross-platform evidence is Windows five- and six-second CPU
+standalone outputs, short Windows Audacity 4 GUI generation, and Ubuntu WSL 2
+one- and 21-second CPU outputs. The 21-second output crossed the first
+continuation boundary and its join was reported seamless in listening review.
+A 300-second job, a Linux GUI MusicGen job, and native Linux hardware remain
+untested. On a two-core CPU, the first 20-second WSL segment took about 78
+minutes; plan for a long unattended job if testing five minutes.
+
+Restart Audacity after installing. The four audio effects are under
+**Effect → Extension → OpenVINO Bridge**; MusicGen is under
+**Generate → Extension → OpenVINO Bridge**.

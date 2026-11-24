@@ -8,6 +8,7 @@ Usage: bash audacity4-native/install_linux_music.sh [--model /path/to/htdemucs_f
        [--python /path/to/torch/bin/python] [--runtime-dir /writable/path]
        [--openvino-model-root /path/to/openvino-models]
        [--require-wsl-dml]
+       [--check-only]
        [--extension-dir /path/to/Audacity4/extensions/openvino-bridge-music-separation]
 
 Install the separate Audacity 4 music separation extension for Linux CPU.
@@ -27,6 +28,7 @@ extension_dir=''
 openvino_model_root=''
 openvino_requested=0
 require_wsl_dml=0
+check_only=0
 while (($#)); do
     case "$1" in
         --model|--python|--runtime-dir|--extension-dir|--openvino-model-root)
@@ -41,6 +43,7 @@ while (($#)); do
             shift 2 ;;
         -h|--help) usage; exit 0 ;;
         --require-wsl-dml) require_wsl_dml=1; shift ;;
+        --check-only) check_only=1; shift ;;
         *) usage >&2; exit 2 ;;
     esac
 done
@@ -75,10 +78,6 @@ parent_python="$(cd -- "$(dirname -- "$parent_python")" && pwd -P)/$(basename --
     echo 'The selected Python needs PyTorch and NumPy.' >&2
     exit 2
 }
-if pgrep -u "$(id -u)" -f '[a]udacity4portable' >/dev/null 2>&1; then
-    echo 'Close Audacity 4 before installing the music extension.' >&2
-    exit 2
-fi
 extension_parent="$(dirname -- "$extension_dir")"
 if [[ -z "$openvino_model_root" ]]; then
     audio_sr_config="$extension_parent/openvino-bridge/bridge_config.json"
@@ -114,6 +113,17 @@ fi
 if [[ "$runtime_dir" == "$extension_parent" || "$runtime_dir" == "$extension_parent"/* ||
       "$extension_dir" == "$runtime_dir" || "$extension_dir" == "$runtime_dir"/* ]]; then
     echo 'Keep the runtime outside the Audacity extensions directory.' >&2
+    exit 2
+fi
+
+if ((check_only)); then
+    echo "Music separation model: $model"
+    echo "Music separation Python: $parent_python"
+    echo "Music separation extension: $extension_dir"
+    exit 0
+fi
+if pgrep -u "$(id -u)" -f '[a]udacity4portable' >/dev/null 2>&1; then
+    echo 'Close Audacity 4 before installing the music extension.' >&2
     exit 2
 fi
 
