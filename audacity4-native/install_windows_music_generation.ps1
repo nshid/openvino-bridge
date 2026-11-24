@@ -1,0 +1,126 @@
+param(
+    [string]$ExtensionRoot = (Join-Path $env:LOCALAPPDATA 'Audacity\Audacity4\extensions'),
+    [string]$RuntimeDir = (Join-Path $env:LOCALAPPDATA 'OpenVINO-Bridge'),
+    [string]$ModelRoot = '',
+    [string]$Python = '',
+    [switch]$CheckOnly
+)
+
+$ErrorActionPreference = 'Stop'
+$project = Split-Path -Parent $PSScriptRoot
+$target = Join-Path $ExtensionRoot 'openvino-bridge-music-generation'
+if (-not $ModelRoot) {
+    $baseConfigPath = Join-Path $ExtensionRoot 'openvino-bridge\bridge_config.json'
+    if (Test-Path -LiteralPath $baseConfigPath -PathType Leaf) {
+        $baseConfig = Get-Content -LiteralPath $baseConfigPath -Raw | ConvertFrom-Json
+        if ($baseConfig.model_root) {
+            foreach ($candidate in @((Join-Path $baseConfig.model_root 'musicgen'),
+                                     (Join-Path (Split-Path -Parent $baseConfig.model_root) 'musicgen'))) {
+                if (Test-Path -LiteralPath (Join-Path $candidate 't5.xml') -PathType Leaf) {
+                    $ModelRoot = $candidate
+                    break
+                }
+            }
+        }
+    }
+}
+if (-not $Python) { $Python = Join-Path $RuntimeDir 'venv-musicgen\Scripts\python.exe' }
+$nativeDll = Join-Path $PSScriptRoot 'build\windows\x86_64\openvino_bridge_native.dll'
+$modelReady = $ModelRoot -and
+    (Test-Path -LiteralPath (Join-Path $ModelRoot 't5.xml') -PathType Leaf) -and
+    (Test-Path -LiteralPath (Join-Path $ModelRoot 'musicgen-small-tokenizer.xml') -PathType Leaf) -and
+    (Test-Path -LiteralPath (Join-Path $ModelRoot 'mono\musicgen_decoder_static.xml') -PathType Leaf) -and
+    (Test-Path -LiteralPath (Join-Path $ModelRoot 'mono\musicgen_decoder_static0_5s.xml') -PathType Leaf) -and
+    (Test-Path -LiteralPath (Join-Path $ModelRoot 'encodec_encoder_5s.xml') -PathType Leaf) -and
+    (Test-Path -LiteralPath (Join-Path $ModelRoot 'encodec_encoder_combined_weights.bin') -PathType Leaf) -and
+    (Test-Path -LiteralPath (Join-Path $ModelRoot 'attention_mask_from_prepare_4d_causal_5s.raw') -PathType Leaf) -and
+    (Test-Path -LiteralPath (Join-Path $ModelRoot 'encodec_5s.xml') -PathType Leaf) -and
+    (Test-Path -LiteralPath (Join-Path $ModelRoot 'encodec_20s.xml') -PathType Leaf)
+$canBuild = [bool](Get-Command cl.exe -ErrorAction SilentlyContinue)
+$headerReady = $false
+foreach ($dir in ($env:INCLUDE -split ';')) {
+    if ($dir -and (Test-Path -LiteralPath (Join-Path $dir.Trim('"') 'windows.h') -PathType Leaf)) {
+        $headerReady = $true
+        break
+    }
+}
+$archReady = (-not $env:VSCMD_ARG_TGT_ARCH -or $env:VSCMD_ARG_TGT_ARCH -in @('x64', 'amd64'))
+Write-Host "Target: $target"
+Write-Host "MusicGen models: $ModelRoot"
+Write-Host "Python: $Python"
+Write-Host "Models ready: $modelReady"
+Write-Host "MSVC, Windows SDK, and x64 target ready: $($canBuild -and $headerReady -and $archReady)"
+if ($CheckOnly) { return }
+if (Get-Process -Name Audacity4 -ErrorAction SilentlyContinue) {
+    throw 'Close Audacity 4 before installing MusicGen.'
+}
+if (-not $modelReady) { throw 'Pass -ModelRoot to the directory with the MusicGen XML and binary models.' }
+if (-not $canBuild -or -not $headerReady -or -not $archReady) {
+    throw 'Open an x64 Visual Studio Developer PowerShell with the Windows SDK, then rerun.'
+}
+& (Join-Path $PSScriptRoot 'build.ps1') -OutputPath $nativeDll
+if ($LASTEXITCODE -ne 0) { throw 'MusicGen native build failed.' }
+if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) {
+    & py.exe -3.12 -m venv (Split-Path -Parent (Split-Path -Parent $Python))
+    if ($LASTEXITCODE -ne 0) { throw 'Could not create the MusicGen Python environment.' }
+}
+& $Python -m pip install 'openvino==2026.4.1' 'openvino-tokenizers==2026.4.1.0' 'numpy>=1.26,<3'
+if ($LASTEXITCODE -ne 0) { throw 'Could not install the version-matched MusicGen runtime.' }
+$ovVersion = & $Python -c 'import openvino as ov, openvino_tokenizers; print(ov.__version__)'
+if ($LASTEXITCODE -ne 0 -or $ovVersion -notlike '2026.4.1*') {
+    throw 'MusicGen requires OpenVINO 2026.4.1 and its matching tokenizer extension.'
+}
+
+$extensionPath = [System.IO.Path]::GetFullPath($ExtensionRoot)
+$withinExtensions = $extensionPath.TrimEnd('\') + '\'
+$target = [System.IO.Path]::GetFullPath($target)
+if (-not $target.StartsWith($withinExtensions, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw 'MusicGen target must stay within the Audacity extensions directory.'
+}
+$backupRoot = Join-Path $RuntimeDir 'extension-backups'
+$jobRoot = Join-Path $RuntimeDir 'work\audacity4-jobs'
+New-Item -ItemType Directory -Force -Path $extensionPath, $backupRoot, $jobRoot | Out-Null
+$stage = Join-Path $extensionPath ('.openvino-bridge-musicgen-stage-' + [guid]::NewGuid().ToString('N'))
+$backup = ''
+try {
+    foreach ($dir in @('effects', 'effects\music_generation', 'effects\audio_sr', 'platform\windows\x86_64')) {
+        New-Item -ItemType Directory -Force -Path (Join-Path $stage $dir) | Out-Null
+    }
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'manifest_music_generation.json') -Destination (Join-Path $stage 'manifest.json')
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'effects\music_generation.js') -Destination (Join-Path $stage 'effects')
+    Copy-Item -LiteralPath $nativeDll -Destination (Join-Path $stage 'platform\windows\x86_64\openvino_bridge_native.dll')
+    foreach ($name in @('ov_bridge.py', 'awake_clock.py', 'job_expiry.py', 'job_sleep_guard.py')) {
+        Copy-Item -LiteralPath (Join-Path $project $name) -Destination $stage
+    }
+    Copy-Item -LiteralPath (Join-Path $project 'effects\music_generation\musicgen_mono_worker.py') -Destination (Join-Path $stage 'effects\music_generation')
+    foreach ($name in @('audio_sr_float_wav.py', 'audio_sr_eta_history.py')) {
+        Copy-Item -LiteralPath (Join-Path $project "effects\audio_sr\$name") -Destination (Join-Path $stage 'effects\audio_sr')
+    }
+    $config = @{ music_generation = @{
+        python = [System.IO.Path]::GetFullPath($Python)
+        model_root = [System.IO.Path]::GetFullPath($ModelRoot)
+        job_root = [System.IO.Path]::GetFullPath($jobRoot)
+        prevent_sleep_during_job = $true
+        max_job_duration_hours = 36
+    }}
+    [System.IO.File]::WriteAllText((Join-Path $stage 'bridge_config.json'),
+        (($config | ConvertTo-Json -Depth 5) + "`n"), [System.Text.UTF8Encoding]::new($false))
+    & $Python (Join-Path $project 'tests\test_native.py') (Join-Path $stage 'platform\windows\x86_64\openvino_bridge_native.dll')
+    if ($LASTEXITCODE -ne 0) { throw 'Native ABI test failed.' }
+    if (Test-Path -LiteralPath $target) {
+        $backup = Join-Path $backupRoot ('openvino-bridge-musicgen.backup-' + [guid]::NewGuid().ToString('N'))
+        Move-Item -LiteralPath $target -Destination $backup
+    }
+    try { Move-Item -LiteralPath $stage -Destination $target }
+    catch {
+        if ($backup -and -not (Test-Path -LiteralPath $target)) { Move-Item -LiteralPath $backup -Destination $target }
+        throw
+    }
+    & (Join-Path $PSScriptRoot 'repair_windows_music_generation_registry.ps1') `
+      -ExtensionRoot $extensionPath `
+      -RegistryPath (Join-Path (Split-Path -Parent $extensionPath) 'known_audio_plugins.json')
+    Write-Host "Installed: $target"
+    Write-Host 'Restart Audacity 4, then select Generate > Extension > OpenVINO Bridge > OpenVINO Music Generation.'
+} finally {
+    if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+}

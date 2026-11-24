@@ -15,6 +15,7 @@ testing. The project is not affiliated with Audacity, Intel, or AudioSR.
 - [Using AudioSR](#using-audiosr)
 - [Noise suppression](#noise-suppression)
 - [Music separation development](#music-separation-development)
+- [Music generation development](#music-generation-development)
 - [Whisper transcription](#whisper-transcription)
 - [Validation and limitations](#validation-and-limitations)
 - [Documentation and development](#documentation-and-development)
@@ -30,7 +31,7 @@ testing. The project is not affiliated with Audacity, Intel, or AudioSR.
 | DeepFilterNet3 noise suppression | Short Audacity 4 CPU job completed; output passed listening review | WSL 2 Audacity 4 CPU job completed; short output passed listening review | AMD A6-5400K CPU job completed under WSL 2 | AMD GPU route unavailable through OpenVINO | OpenVINO GPU route implemented; hardware validation pending |
 | HTDemucs music separation | Short Audacity 4 AMD GPU job added four stems; RX 550 DirectML full-song standalone test passed | WSL 2 Audacity 4 CPU job completed; Windows DirectML handoff available for AMD GPU trial | ONNX CPU two-window four-stem output validated on Windows and WSL 2 | Windows RX 550 Audacity 4 short job passed; WSL 2 AMD GPU GUI test pending | OpenVINO GPU choice wired when models and runtime are installed; Audacity 4 Intel hardware validation pending |
 | Whisper transcription | CPU transcription, timed labels, and returning-speaker matching tested in Audacity 4 | CPU transcription and returning-speaker matching tested in Ubuntu WSL 2 Audacity 4 | Tested on an AMD CPU under WSL 2 | No GPU route validated | OpenVINO GPU binding pending |
-| Music generation | Planned | Planned | Pending | Pending | Pending |
+| Music generation | Five- and six-second mono CPU standalone outputs validated; short Audacity 4 GUI generation reported working | One- and 21-second Ubuntu WSL 2 CPU outputs validated; native Linux hardware test pending | CPU route accepts up to five minutes using five-second continuation context; a 21-second continuation completed on a two-core CPU | Not implemented | Not implemented |
 
 On WSL 2, AudioSR Basic uses PyTorch with DirectML on the tested AMD GPU; the
 Windows bridge uses compiled DirectML models. WSL 2 reaches the Windows GPU
@@ -91,6 +92,18 @@ Windows CPU output sample for sample. The Linux CPU GUI job completed; WSL 2
 AMD GPU and Intel GPU hardware tests remain. The fixed 7.8-second model input makes even short CPU
 trials costly. See the [music separation notes](docs/music_separation.md) for
 setup and limits.
+
+## Music generation development
+
+The mono MusicGen CPU worker produced five- and six-second, 32 kHz standalone
+WAVs on Windows and one- and 21-second WAVs under Ubuntu WSL 2 from text
+prompts. The 21-second run crossed the first five-second-context continuation
+boundary; its WAV passed format, duration, finite-sample, and level checks.
+Listening review of that join remains pending. Short Audacity 4 GUI generation
+was reported working. The separate generator accepts one to 300 seconds on a
+new track. Five-minute runs, native Linux hardware, stereo, and GPU inference
+have not been validated. See the
+[music generation guide](docs/music_generation.md) for installation and tests.
 
 ## Whisper transcription
 

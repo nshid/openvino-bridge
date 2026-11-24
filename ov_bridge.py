@@ -709,7 +709,7 @@ def super_resolve(config: dict, source: Path, output: Path, resume: bool,
 def main() -> int:
     parser = argparse.ArgumentParser(description="Audacity OpenVINO bridge")
     parser.add_argument("--config", type=Path, required=True)
-    parser.add_argument("command", choices=["diagnostics", "separate", "denoise", "transcribe", "super-resolve"])
+    parser.add_argument("command", choices=["diagnostics", "separate", "denoise", "transcribe", "super-resolve", "generate-music"])
     parser.add_argument("--input", type=Path)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--resume", action="store_true")
@@ -719,7 +719,7 @@ def main() -> int:
                         help="Use a registered DirectML diffusion model for this job")
     parser.add_argument("--prevent-sleep-during-job", choices=("on", "off"),
                         help="Override the per-job system sleep guard")
-    parser.add_argument("--model", choices=("basic", "speech", "noise", "music", "whisper"), default="basic")
+    parser.add_argument("--model", choices=("basic", "speech", "noise", "music", "whisper", "musicgen"), default="basic")
     parser.add_argument("--device", choices=("CPU", "GPU", "DML"),
                         help="Device for noise suppression or music separation")
     parser.add_argument("--speaker-labels", choices=("on", "off"), default="off")
@@ -729,6 +729,9 @@ def main() -> int:
                         help="Match source RMS per channel and window, as in Intel AudioSR")
     parser.add_argument("--seed", type=int, help="Override AudioSR random seed")
     parser.add_argument("--guidance", type=float, help="Override diffusion guidance scale (1–10)")
+    parser.add_argument("--prompt", help="Text prompt for MusicGen")
+    parser.add_argument("--tokens", type=int, help="MusicGen audio tokens, at 50 tokens per second")
+    parser.add_argument("--top-k", type=int, help="MusicGen sampling top-k")
     parser.add_argument("--experimental-silence-bypass", action="store_true",
                         help="Opt-in source bypass for exact-zero windows and a quiet final window")
     parser.add_argument("--threads", type=int, help="Override worker thread count")
@@ -741,6 +744,39 @@ def main() -> int:
 
     if args.command == "diagnostics":
         return diagnostics(config)
+    if args.command == "generate-music":
+        if not args.output or args.output.suffix.lower() != ".wav" or not args.prompt:
+            parser.error("generate-music requires --prompt and --output WAV")
+        mg = config.get("music_generation", {})
+        if not isinstance(mg, dict):
+            raise ValueError("music_generation config must be an object")
+        if args.device not in (None, "CPU"):
+            raise ValueError("Only the CPU MusicGen route has been validated")
+        enabled = (args.prevent_sleep_during_job == "on" if args.prevent_sleep_during_job
+                   is not None else mg.get("prevent_sleep_during_job", True))
+        hours = mg.get("max_job_duration_hours", 12)
+        if (not isinstance(enabled, bool) or isinstance(hours, bool)
+                or not isinstance(hours, (int, float)) or not 0 < hours <= 168):
+            raise ValueError("Invalid music generation sleep or duration settings")
+        model_root = Path(mg.get("model_root", ""))
+        if not (model_root / "t5.xml").is_file():
+            raise FileNotFoundError("MusicGen model root is missing t5.xml")
+        from argparse import Namespace
+        from effects.music_generation.musicgen_mono_worker import generate
+        settings = Namespace(model_root=model_root,
+                             tokenizer_package_dir=Path(mg["tokenizer_package_dir"])
+                             if mg.get("tokenizer_package_dir") else None,
+                             prompt=args.prompt, output=args.output,
+                             tokens=args.tokens if args.tokens is not None else 250,
+                             top_k=args.top_k if args.top_k is not None else 250,
+                             guidance=args.guidance if args.guidance is not None else 3.0,
+                             seed=args.seed if args.seed is not None else 1,
+                             threads=args.threads or 2, decode_only=None)
+        outcome = {}
+        with hold_job_awake(args.output.parent.name, enabled, hours, outcome):
+            generate(settings)
+            outcome["code"] = 0
+            return 0
     if args.command == "transcribe":
         if not args.input or not args.output or args.output.suffix.lower() != ".json":
             parser.error("transcribe requires --input WAV and --output JSON")

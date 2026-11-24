@@ -1,14 +1,30 @@
 # Music generation development
 
-The MusicGen bridge is in the standalone validation stage. It does not yet
-register an Audacity 4 effect or produce audio. The first target is a five
-second mono text-to-music job on CPU. Continuation, stereo, and GPU device
-choices require separate validation.
+The MusicGen bridge accepts one to 300 seconds of mono 32 kHz audio from
+a text prompt on CPU. Standalone Windows CPU runs produced valid five- and
+six-second float WAVs. The six-second result has 192,000 finite samples, RMS
+0.084, and a 0.519 peak. One- and 21-second Ubuntu WSL 2 CPU jobs also
+completed. The 21-second job generated 20 seconds, encoded the last five
+seconds as context, and generated one more second. The final 32 kHz mono WAV
+has 672,000 finite samples, a 0.762 peak, and 0.131 RMS. Its 20-second join
+has a 0.053 sample jump; the 250 ms RMS was 0.178 before and 0.239 after the
+join. Listening review of the join remains pending. Short Audacity 4 Windows
+GUI generation was reported working. The five-minute continuation path is
+implemented but not validated end to end. Native Linux hardware, stereo, and
+GPU devices remain unvalidated.
+
+On a two-core CPU, the cold six-second standalone trial took about twenty-five
+minutes. The first 20-second segment of the WSL 2 continuation trial took
+about 78 minutes; after fixing a prefill shape error, resuming its final second
+from the saved segment took another 22 minutes, including model compilation.
+A five-minute run could take many hours; its runtime is not measured. The
+MusicGen installer sets
+the configurable maximum job duration to 36 hours. The 6–20 second route uses
+a full twenty-second EnCodec decode even for a shorter clip.
 
 ## Installed model graph
 
-The installed OpenVINO model package supplies these stages for the five
-second mono route:
+The installed OpenVINO model package supplies these stages for mono generation:
 
 | Order | Stage | Model | Interface check |
 | --- | --- | --- | --- |
@@ -17,15 +33,63 @@ second mono route:
 | 3 | Encoder projection | `mono/enc_to_dec_proj.xml` | 1 input, 1 output |
 | 4 | Token embedding | `mono/embed_tokens.xml` | 1 input, 1 output |
 | 5 | Initial cross-attention cache | `mono/initial_cross_attn_kv_producer.xml` | 1 input, 48 outputs |
-| 6 | First autoregressive decoder call | `mono/musicgen_decoder_static0_5s.xml` | 51 inputs, 49 outputs |
-| 7 | Subsequent decoder calls | `mono/musicgen_decoder_static.xml` | 99 inputs, 49 outputs |
+| 6 | Continuation context decoder | `mono/musicgen_decoder_static0_5s.xml` | 51 inputs, 49 outputs |
+| 7 | Text-to-music autoregressive decoder | `mono/musicgen_decoder_static.xml` | 99 inputs, 49 outputs |
 | 8 | Token logits | `mono/lm_heads.xml` | 1 input, 1 output |
-| 9 | Audio token decoding | `encodec_5s.xml` | 1 input, 1 output |
+| 9 | Audio token decoding | `encodec_5s.xml` or `encodec_20s.xml` | 1 input, 1 output |
 
-This is an asset and interface inventory, **not** a successful inference
-test. In particular, the worker still needs cache ordering, token sampling,
-classifier-free guidance, stopping logic, output validation, and cancellation.
-The model files and weights remain outside Git.
+The worker runs text tokenization, T5,
+projection, cross-attention, token embedding, the autoregressive decoder with
+cache updates, top-K sampling with classifier-free guidance, and EnCodec audio
+decoding. It saves the audio tokens before EnCodec, so a decoding failure can
+be retried without resampling. The Audacity wrapper supplies cancellation and
+a maximum job duration. Model files and weights remain outside Git.
+For one to five seconds, decoding uses the five-second model. For six to twenty
+seconds, the worker pads audio tokens to the twenty-second model's fixed input
+size, then trims the output to the requested duration. Beyond twenty seconds,
+it generates up to fifteen new seconds at a time using the prior five seconds
+as context. It saves each segment WAV and token checkpoint before joining the
+new audio into the final output. Segment checkpoints can be inspected after a
+failed job; automatic resume is not implemented. For a failed run after its
+first 20-second WAV was saved, the standalone worker accepts
+`--resume-first-segment <segment-000.wav>` with the original prompt, duration,
+and sampling settings. It validates that WAV before reusing it. Resuming
+restarts the sampling random number generator, so the continuation is a new
+draw rather than a bitwise replay of an uninterrupted run.
+
+The current OpenVINO worker compiles every stage on CPU. Intel's upstream
+MusicGen supports OpenVINO GPU decoding on compatible Intel GPUs, but this
+Audacity 4 bridge has not wired or validated that route. AMD DirectML would
+require a separate compatible decoder export and inference path; the menu
+therefore does not offer an AMD GPU choice yet.
+
+### GPU conversion probe
+
+`tests/probe_musicgen_gpu.py` checks a small MusicGen logits stage before any
+GPU option is exposed in Audacity. The installed OpenVINO IR logits model was
+converted to ONNX opset 19, and the converted model matched OpenVINO CPU
+output exactly for a fixed 251-token input. This establishes conversion parity
+for that stage only. The autoregressive decoder and EnCodec are separate
+models and have not passed a DirectML run. The DirectML probe requires actual
+`DmlExecutionProvider` node events; an ONNX Runtime CPU fallback fails the
+probe.
+
+Run `export` and `reference` with an environment containing OpenVINO,
+`openvino2onnx==1.1.0`, and a compatible ONNX version such as `1.18.0`.
+Run `directml` with an environment containing `onnxruntime-directml` and NumPy:
+
+```powershell
+& '<openvino-python>' tests/probe_musicgen_gpu.py export `
+  --model-root '<path-to-musicgen-models>' --output-dir trial-output/musicgen-gpu
+& '<openvino-python>' tests/probe_musicgen_gpu.py reference `
+  --model-root '<path-to-musicgen-models>' --output-dir trial-output/musicgen-gpu
+& '<directml-python>' tests/probe_musicgen_gpu.py directml `
+  --output-dir trial-output/musicgen-gpu
+```
+
+The next GPU gate is a one-token decoder inference with its 24-layer key/value
+cache, followed by EnCodec and a short end-to-end generation. CPU and GPU
+audio quality can be compared only after those stages execute on a GPU.
 
 Run the structural probe against an installed model package:
 
@@ -41,15 +105,78 @@ that constant weight offsets fit the corresponding binary. On the installed
 package all nine stages and weight ranges passed. The report lives in the
 ignored trial output directory.
 
-## Runtime dependency found
+To check the continuation handoff using an existing six-second mono float WAV:
+
+```powershell
+python tests/probe_musicgen_continuation.py `
+  --model-root '<path-to-musicgen-models>' `
+  --source-wav '<path-to-a-six-second-32k-mono-float-wav>'
+```
+
+The handoff probe performs real EnCodec context encoding, 251-step prefill,
+cache transfer, and one normal decoder inference. It does not validate the
+sound of a completed long generation.
+
+## Tokenizer runtime
 
 The tokenizer IR has a `SentencepieceTokenizer` layer in an extension opset.
-The available OpenVINO Python runtime could not read it without a compatible
-tokenizer extension. A tokenizer DLL from an older Audacity installation was
-found, but the runtime could not load it (Windows error 126). The standalone
-worker must use a matching OpenVINO tokenizer extension or a verified
-equivalent tokenizer before attempting generation. It must not silently
-substitute different token IDs.
+The worker requires version-matched `openvino` and `openvino-tokenizers` Python
+packages. The 2026.4.1 pair loaded the installed tokenizer and returned prompt
+IDs. The installers create a dedicated Python environment for that pair.
+
+## Standalone test
+
+```powershell
+python effects/music_generation/musicgen_mono_worker.py `
+  --model-root '<path-to-musicgen-models>' `
+  --prompt 'Warm ambient piano with gentle drums' `
+  --tokens 250 --guidance 3 --top-k 250 --seed 1 `
+  --output trial-output/musicgen_5s.wav
+```
+
+The model root contains Intel's MusicGen OpenVINO IR exports. The worker
+generates 50 audio tokens per second, validates finite, nonzero audio, and
+writes a 32 kHz float WAV. It prints progress every five tokens. To test the
+longer decoder route, use 300 tokens for six seconds; expect a much longer
+CPU run on a small machine.
+
+## Audacity 4 development install
+
+Close Audacity before running the installer. The new MusicGen extension has its
+own folder and backs up a previous MusicGen extension if one is present. When
+upgrading from the earlier Effect registration, the installers back up the
+Audacity plugin registry and remove only the stale MusicGen entry. Audacity
+then discovers it as a generator on the next launch.
+
+If version 0.1.1 was installed before this registry refresh was added and
+MusicGen still appears under **Effect**, close Audacity and run
+`audacity4-native/repair_windows_music_generation_registry.ps1` in PowerShell.
+The repair leaves other plugin entries intact and writes a registry backup.
+
+Windows: open an x64 Visual Studio Developer PowerShell with the Windows SDK,
+then run:
+
+```powershell
+& .\audacity4-native\install_windows_music_generation.ps1 `
+  -ModelRoot '<path-to-musicgen-models>' -CheckOnly
+& .\audacity4-native\install_windows_music_generation.ps1 `
+  -ModelRoot '<path-to-musicgen-models>'
+```
+
+Linux:
+
+```bash
+bash audacity4-native/install_linux_music_generation.sh \
+  --model-root '/path/to/musicgen' --check-only
+bash audacity4-native/install_linux_music_generation.sh \
+  --model-root '/path/to/musicgen'
+```
+
+Restart Audacity 4, then open **Generate → Extension → OpenVINO Bridge → OpenVINO
+Music Generation**. An empty project is sufficient; no source audio is needed.
+Enter a prompt and choose one to 300 seconds. The generator adds a new mono
+track at the cursor. The display may turn off during a job;
+the default sleep guard holds the system awake until the job exits.
 
 Intel's [Music Generation feature documentation](https://github.com/intel/openvino-plugins-ai-audacity/blob/main/doc/feature_doc/music_generation/README.md)
 describes text generation and continuation. The upstream

@@ -332,7 +332,8 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
                      std::string(a[11].as_string) != "speech" &&
                      std::string(a[11].as_string) != "noise" &&
                      std::string(a[11].as_string) != "music" &&
-                     std::string(a[11].as_string) != "whisper")))
+                     std::string(a[11].as_string) != "whisper" &&
+                     std::string(a[11].as_string) != "musicgen")))
         return error(result, "Invalid Super Resolution model", EXT_STATUS_INVALID_ARGUMENT);
     if (n >= 15 && (!stringArg(a, n, 12) ||
                     (std::string(a[12].as_string) != "on" && std::string(a[12].as_string) != "off") ||
@@ -358,11 +359,12 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
     const bool noise = n >= 12 && std::string(a[11].as_string) == "noise";
     const bool music = n >= 12 && std::string(a[11].as_string) == "music";
     const bool whisper = n >= 12 && std::string(a[11].as_string) == "whisper";
+    const bool musicgen = n >= 12 && std::string(a[11].as_string) == "musicgen";
     const std::string jobLabel = whisper ? "Whisper transcription" :
-        music ? "Music separation" : noise ? "Noise suppression" : "AudioSR";
-    if (n >= 20 && !whisper)
+        musicgen ? "Music generation" : music ? "Music separation" : noise ? "Noise suppression" : "AudioSR";
+    if (n >= 20 && !whisper && !musicgen)
         return error(result, "Unexpected transcription arguments", EXT_STATUS_INVALID_ARGUMENT);
-    if (n >= 18 && !noise && !music && !whisper)
+    if (n >= 18 && !noise && !music && !whisper && !musicgen)
         return error(result, "Unexpected device override", EXT_STATUS_INVALID_ARGUMENT);
     if (whisper && ((n != 20 && n != 21) || resume || steps != 1 ||
                     std::string(a[17].as_string) == "DML" ||
@@ -375,6 +377,16 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
         return error(result, "Invalid noise suppression run settings", EXT_STATUS_INVALID_ARGUMENT);
     if (music && (n != 18 || resume || steps != 1))
         return error(result, "Invalid music separation run settings", EXT_STATUS_INVALID_ARGUMENT);
+    if (musicgen && (n != 21 || resume || steps != 1 ||
+                     std::string(a[17].as_string) != "CPU" ||
+                     !stringArg(a, n, 18) || !numberArg(a, n, 19) || !numberArg(a, n, 20) ||
+                     std::strlen(a[18].as_string) == 0 || std::strlen(a[18].as_string) > 512 ||
+                     a[19].as_number < 50 || a[19].as_number > 15000 ||
+                     std::floor(a[19].as_number) != a[19].as_number ||
+                     std::fmod(a[19].as_number, 50) != 0 ||
+                     a[20].as_number < 1 || a[20].as_number > 2048 ||
+                     std::floor(a[20].as_number) != a[20].as_number))
+        return error(result, "Invalid music generation run settings", EXT_STATUS_INVALID_ARGUMENT);
     if (noise && std::string(a[17].as_string) == "DML")
         return error(result, "Invalid noise suppression device", EXT_STATUS_INVALID_ARGUMENT);
     if (steps < 1 || steps > 100 || threads < 1 || threads > 32 || chunkTimeout < 1 || chunkTimeout > 86400)
@@ -383,13 +395,13 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
     const fs::path config = pathFromUtf8(a[2].as_string), input = pathFromUtf8(a[3].as_string);
     const fs::path output = pathFromUtf8(a[4].as_string), log = pathFromUtf8(a[5].as_string);
     if (!fs::is_regular_file(python) || !fs::is_regular_file(script) || !fs::is_regular_file(config)
-        || !fs::is_regular_file(input)) return error(result, "AudioSR installation or input is missing");
+        || (!musicgen && !fs::is_regular_file(input))) return error(result, "AudioSR installation or input is missing");
     if (fs::exists(output)) return error(result, "AudioSR output already exists; refusing overwrite");
     int code = 1;
     bool waitFailed = false;
 #ifdef _WIN32
     std::wstring command = quote(python.wstring()) + L" " + quote(script.wstring()) + L" --config "
-        + quote(config.wstring()) + (noise ? L" denoise --input " : music ? L" separate --input " : whisper ? L" transcribe --input " : L" super-resolve --input ") + quote(input.wstring())
+        + quote(config.wstring()) + (noise ? L" denoise --input " : music ? L" separate --input " : whisper ? L" transcribe --input " : musicgen ? L" generate-music --input " : L" super-resolve --input ") + quote(input.wstring())
         + L" --output " + quote(output.wstring()) + L" --steps " + std::to_wstring(steps)
         + L" --threads " + std::to_wstring(threads) + L" --chunk-timeout-seconds " + std::to_wstring(chunkTimeout)
         + (resume ? L" --resume" : L"")
@@ -402,7 +414,10 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
              + L" --guidance " + std::to_wstring(a[14].as_number) : L"")
         + (n >= 17 ? L" --prevent-sleep-during-job "
              + std::wstring(a[15].as_number == 1 ? L"on" : L"off") : L"")
-        + (noise || music || whisper ? L" --device " + widen(a[17].as_string) : L"")
+        + (noise || music || whisper || musicgen ? L" --device " + widen(a[17].as_string) : L"")
+        + (musicgen ? L" --prompt " + quote(widen(a[18].as_string))
+             + L" --tokens " + std::to_wstring(static_cast<int>(a[19].as_number))
+             + L" --top-k " + std::to_wstring(static_cast<int>(a[20].as_number)) : L"")
         + (whisper ? L" --speaker-labels " + std::wstring(a[19].as_number == 1 ? L"on" : L"off")
              + L" --speaker-prefix " + quote(widen(a[18].as_string))
              + L" --match-speakers " + std::wstring(n == 21 && a[20].as_number == 1 ? L"on" : L"off") : L"");
@@ -473,7 +488,7 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
 #else
     std::vector<std::string> words = {
         pathUtf8(python), pathUtf8(script), "--config", pathUtf8(config),
-        noise ? "denoise" : music ? "separate" : whisper ? "transcribe" : "super-resolve", "--input", pathUtf8(input), "--output", pathUtf8(output),
+        noise ? "denoise" : music ? "separate" : whisper ? "transcribe" : musicgen ? "generate-music" : "super-resolve", "--input", pathUtf8(input), "--output", pathUtf8(output),
         "--steps", std::to_string(steps), "--threads", std::to_string(threads),
         "--chunk-timeout-seconds", std::to_string(chunkTimeout)
     };
@@ -492,7 +507,12 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
         words.emplace_back("--prevent-sleep-during-job");
         words.emplace_back(a[15].as_number == 1 ? "on" : "off");
     }
-    if (noise || music || whisper) { words.emplace_back("--device"); words.emplace_back(a[17].as_string); }
+    if (noise || music || whisper || musicgen) { words.emplace_back("--device"); words.emplace_back(a[17].as_string); }
+    if (musicgen) {
+        words.emplace_back("--prompt"); words.emplace_back(a[18].as_string);
+        words.emplace_back("--tokens"); words.emplace_back(std::to_string(static_cast<int>(a[19].as_number)));
+        words.emplace_back("--top-k"); words.emplace_back(std::to_string(static_cast<int>(a[20].as_number)));
+    }
     if (whisper) {
         words.emplace_back("--speaker-labels"); words.emplace_back(a[19].as_number == 1 ? "on" : "off");
         words.emplace_back("--speaker-prefix"); words.emplace_back(a[18].as_string);

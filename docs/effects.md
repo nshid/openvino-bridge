@@ -11,7 +11,7 @@ handling, and output validation.
 | DenseUNet noise suppression | Short standalone CPU pilot in `effects/noise_suppression/` with patch/state and WAV tests | Keep as an isolated legacy comparison |
 | HTDemucs music separation | Windows Audacity 4 short AMD GPU job added four stems; WSL 2 Audacity 4 CPU and AMD GPU jobs reported working; Intel OpenVINO GPU route wired but untested | Validate Intel GPU hardware; compare four resulting tracks |
 | Whisper transcription | Windows and Ubuntu WSL 2 Audacity 4 CPU jobs completed on a reviewed two-speaker recording; timed labels and returning-speaker matches checked | Test native Linux outside WSL 2 and an OpenVINO-enabled Intel GPU binding |
-| Music generation | Nine-stage mono five-second IR and weight-range probe passed; runtime tokenizer dependency identified | Resolve tokenizer extension, then run a short standalone CPU generation and output check; see [music generation](music_generation.md) |
+| Music generation | Windows five- and six-second and WSL 2 one-second mono CPU standalone jobs produced valid float WAVs; short Windows Audacity 4 GUI generation was reported working | Listen to the six-second output; validate longer Audacity 4 jobs and Linux GUI behavior; see [music generation](music_generation.md) |
 
 `python ov_bridge.py --config <local-config> diagnostics` reports model asset
 presence. Presence does not establish that inference works. Add one effect at

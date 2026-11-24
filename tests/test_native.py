@@ -221,6 +221,22 @@ def main() -> None:
         assert transcript_args[transcript_args.index("--speaker-prefix") + 1] == "Guest Speaker"
         assert transcript_args[transcript_args.index("--match-speakers") + 1] == "on"
         assert transcript.exists()
+        generated = Path(temp) / "generated.wav"
+        generation_log = Path(temp) / "musicgen.log"
+        unused_input = Path(temp) / "unused.wav"
+        assert not unused_input.exists()
+        call("run", [string(sys.executable), string(str(Path(__file__).resolve())),
+                     string(str(wav)), string(str(unused_input)), string(str(generated)),
+                     string(str(generation_log)), number(1), number(1), number(60), number(0),
+                     string("auto"), string("musicgen"), string("off"), number(1), number(3),
+                     number(0), number(12), string("CPU"), string("Warm ambient piano"),
+                     number(50), number(250)])
+        generation_args = json.loads(generation_log.read_text(encoding="utf-8").split("fixture_args=", 1)[1].splitlines()[0])
+        assert "generate-music" in generation_args
+        assert generation_args[generation_args.index("--prompt") + 1] == "Warm ambient piano"
+        assert generation_args[generation_args.index("--tokens") + 1] == "50"
+        assert generation_args[generation_args.index("--top-k") + 1] == "250"
+        assert generated.exists()
         assert call("progress", [])[1] == "Preparing AudioSR", "Previous job progress leaked"
         sleep_input = Path(temp) / "sleep-start.wav"
         sleep_input.write_bytes(wav.read_bytes())
