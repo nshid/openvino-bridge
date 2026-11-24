@@ -4,7 +4,9 @@ The bundle installers run the existing effect installers in order. They do not
 bundle model weights or Audacity itself. Close Audacity before installation.
 The current Windows bundle requires an existing AudioSR bridge configuration;
 the Linux bundle also uses the existing AudioSR configuration and can refresh
-that extension. These are development installers, not tested release packages.
+that extension. These are development installers. The MusicGen selection passed
+tests from private release candidate archives on both platforms; clean-machine
+bundle installation remains untested.
 
 ## Windows
 
@@ -55,13 +57,17 @@ installer backs up its prior extension during an actual install.
 ## Bundle validation
 
 The MusicGen selection completed a check-only and an actual reinstall through
-both bundle entry points on Windows and Ubuntu WSL 2. Both installed native
+both bundle entry points on Windows and Ubuntu WSL 2. The same checks and
+actual reinstalls passed after extracting the `0.1.0-rc2` Windows ZIP and
+Linux tar.gz. Both installed native
 libraries passed the Audacity 4 ABI and WAV handoff checks. Both also accepted
 the 15,000-token (300-second) setting boundary and rejected out-of-range
 values before launching a worker. The Windows all-effects check-only path
 completed with the current model assets. The Linux all-effects check-only path
 did not run because WSL timed out while creating its VM; the Linux MusicGen
-selection had already installed successfully.
+selection had already installed successfully. The earlier `0.1.0-rc1` Linux
+archive exposed CRLF shell scripts and could not run. The candidate packager
+now rejects CRLF scripts; the corrected `0.1.0-rc2` archive installed.
 These installer checks do not establish a completed 300-second generation.
 
 ## MusicGen duration and test status
@@ -85,7 +91,7 @@ Restart Audacity after installing. The four audio effects are under
 After committing source changes, package a private candidate with:
 
 ```powershell
-python audacity4-native/package_release.py --version 0.1.0-rc1 `
+python audacity4-native/package_release.py --version 0.1.0-rc2 `
   --allow-unlicensed-candidate
 ```
 

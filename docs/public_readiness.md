@@ -17,6 +17,8 @@ be verified before changing visibility or publishing a release.
   A targeted Git history diff scan found no matches for those local paths or
   the computer name; matches for the account name were project and support
   links.
+- Private `0.1.0-rc2` Windows and Linux archives passed MusicGen check-only
+  and actual reinstall after extraction, including native bridge checks.
 
 ## Before public visibility
 
