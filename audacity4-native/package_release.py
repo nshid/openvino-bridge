@@ -7,6 +7,8 @@ import hashlib
 from pathlib import Path
 import re
 import subprocess
+import tarfile
+import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,6 +57,18 @@ def main() -> None:
     for fmt, path in assets:
         git("archive", f"--format={fmt}", f"--prefix={prefix}",
             f"--output={path}", commit)
+        if fmt == "zip":
+            with zipfile.ZipFile(path) as archive:
+                shell_files = ((name, archive.read(name)) for name in archive.namelist()
+                               if name.endswith(".sh"))
+                bad = [name for name, data in shell_files if b"\r\n" in data]
+        else:
+            with tarfile.open(path, "r:gz") as archive:
+                shell_files = ((entry.name, archive.extractfile(entry).read())
+                               for entry in archive if entry.isfile() and entry.name.endswith(".sh"))
+                bad = [name for name, data in shell_files if b"\r\n" in data]
+        if bad:
+            raise RuntimeError(f"Archive contains CRLF shell scripts: {bad[:3]}")
     checksums = "".join(f"{sha256(path)}  {path.name}\n" for _, path in assets)
     (output / "SHA256SUMS").write_text(checksums, encoding="ascii")
     (output / "SOURCE_COMMIT").write_text(commit + "\n", encoding="ascii")

@@ -11,6 +11,8 @@ redistribution review.
 
 `audacity4-native/package_release.py` builds Windows ZIP and Linux tar.gz
 archives from a clean Git commit, plus `SHA256SUMS` and `SOURCE_COMMIT`.
+The package step rejects CRLF shell scripts so Linux can execute the archive
+after extraction on Windows.
 These archives include source-based installers and exclude downloaded weights.
 Until a repository license is selected, `--allow-unlicensed-candidate` permits
 only a private `-rcN` test package. Do not publish such a candidate as a public
