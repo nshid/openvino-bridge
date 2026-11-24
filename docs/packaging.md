@@ -1,6 +1,6 @@
 # Packaging plan
 
-No release asset is ready. Development bundle entry points are
+No public release asset is ready. Development bundle entry points are
 `audacity4-native/install_bridge.ps1` and `audacity4-native/install_bridge.sh`.
 They require an existing AudioSR bridge and dispatch effect-specific installers;
 see [bundle installation](install_bundle.md). Each future tagged release should
@@ -8,6 +8,14 @@ provide self-contained Windows and Linux installers, checksums, prerequisites,
 and recovery steps for
 the supported Audacity 4 version. Model downloads require verified hashes and
 redistribution review.
+
+`audacity4-native/package_release.py` builds Windows ZIP and Linux tar.gz
+archives from a clean Git commit, plus `SHA256SUMS` and `SOURCE_COMMIT`.
+These archives include source-based installers and exclude downloaded weights.
+Until a repository license is selected, `--allow-unlicensed-candidate` permits
+only a private `-rcN` test package. Do not publish such a candidate as a public
+release. Extract both archives and test their installers before uploading an
+asset to GitHub Releases.
 
 The installer must select a writable job directory on the installation
 filesystem or another user-selected location. It records the absolute path in

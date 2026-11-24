@@ -79,3 +79,19 @@ minutes; plan for a long unattended job if testing five minutes.
 Restart Audacity after installing. The four audio effects are under
 **Effect → Extension → OpenVINO Bridge**; MusicGen is under
 **Generate → Extension → OpenVINO Bridge**.
+
+## Release candidate archive check
+
+After committing source changes, package a private candidate with:
+
+```powershell
+python audacity4-native/package_release.py --version 0.1.0-rc1 `
+  --allow-unlicensed-candidate
+```
+
+The ignored `release/` directory receives a Windows ZIP, Linux tar.gz,
+`SHA256SUMS`, and `SOURCE_COMMIT`. Extract each archive to a fresh directory,
+run the check-only command from that directory, then test a selected effect
+installation. The archives use external model directories and still require
+the platform build prerequisites listed above. They are private test assets
+until licensing, clean-machine installation, and release validation are done.
