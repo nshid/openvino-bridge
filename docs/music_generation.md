@@ -10,15 +10,19 @@ has 672,000 finite samples, a 0.762 peak, and 0.131 RMS. Its 20-second join
 has a 0.053 sample jump; the 250 ms RMS was 0.178 before and 0.239 after the
 join. A listener reported that the 20-second join sounded seamless. Short
 Audacity 4 Windows
-GUI generation was reported working. The five-minute continuation path is
-implemented but not validated end to end. Native Linux hardware, stereo, and
-GPU devices remain unvalidated.
+GUI generation was reported working. A 300-second Windows CPU generation
+completed on a two-core system in about five hours and 23 minutes. Its final
+32 kHz mono float WAV has 9,600,000 finite frames, RMS 0.309, and peak 1.184.
+A listener found the five-minute output satisfactory and continuous. The
+first 20-second seam has a 0.406 sample jump in the objective report, so
+other content still needs a seam listening check. Native Linux hardware,
+stereo, and GPU devices remain unvalidated.
 
 On a two-core CPU, the cold six-second standalone trial took about twenty-five
 minutes. The first 20-second segment of the WSL 2 continuation trial took
 about 78 minutes; after fixing a prefill shape error, resuming its final second
 from the saved segment took another 22 minutes, including model compilation.
-A five-minute run could take many hours; its runtime is not measured. The
+A five-minute run can take several hours on a two-core CPU. The
 MusicGen installer sets
 the configurable maximum job duration to 36 hours. The 6–20 second route uses
 a full twenty-second EnCodec decode even for a shorter clip.
