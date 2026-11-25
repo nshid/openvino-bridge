@@ -123,6 +123,12 @@ cache buffers on device with ONNX Runtime I/O binding. It should compile only
 the necessary stage on the small GPU and measure memory and tokens per second
 before exposing an AMD GPU menu choice. CPU prompt encoding and context
 prefill can remain separate until their GPU placement is justified by timing.
+The fixed one-token decoder has 99 inputs: three small control/hidden-state
+inputs and 96 cache inputs. Its 49 outputs are the hidden state and 48 new
+self-attention key/value slices. Each new slice is shaped `[2, 16, 1, 64]`;
+all 48 are about 0.39 MB in FP32. Keeping the large input caches on device
+requires a device-side way to place each new slice at the current token
+position. I/O binding alone does not perform that cache update.
 
 Run `export` and `reference` with an environment containing OpenVINO,
 `openvino2onnx==1.1.0`, and a compatible ONNX version such as `1.18.0`.
@@ -136,11 +142,20 @@ Run `directml` with an environment containing `onnxruntime-directml` and NumPy:
 & '<directml-python>' tests/probe_musicgen_gpu.py directml `
   --output-dir trial-output/musicgen-gpu `
   --device-id 0 --device-id 1
+& '<openvino-python>' tests/probe_musicgen_gpu.py export-decoder `
+  --model-root '<path-to-musicgen-models>' --output-dir trial-output/musicgen-gpu `
+  --variant mono --quantization int8
 ```
 
 The next GPU gate is a one-token decoder inference with its 24-layer key/value
 cache, followed by EnCodec and a short end-to-end generation. CPU and GPU
 audio quality can be compared only after those stages execute on a GPU.
+An isolated `export-decoder --variant mono --quantization int8` attempt on a
+two-core Windows CPU was stopped after about ten minutes without an ONNX
+artifact. It remained active within roughly 1.1 GB working memory. This is a
+conversion-time observation, not evidence that the decoder is incompatible
+with DirectML. The exporter now marks graph load and conversion separately to
+locate the slow stage on a faster host.
 
 Run the structural probe against an installed model package:
 

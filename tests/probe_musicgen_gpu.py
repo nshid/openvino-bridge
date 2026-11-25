@@ -31,6 +31,40 @@ def export(model_root: Path, output_dir: Path) -> None:
     print(json.dumps({"stage": "export", "nodes": len(graph.graph.node)}), flush=True)
 
 
+def export_decoder(model_root: Path, output_dir: Path, variant: str,
+                   quantization: str) -> None:
+    """Convert the fixed-cache decoder to a standalone ONNX diagnostic asset."""
+    import onnx
+    from openvino2onnx import convert
+    from openvino2onnx.domain import detect_domain, openvino_xml_to_onnx_graph
+
+    suffix = "_int8" if quantization == "int8" else ""
+    model_dir = model_root / variant
+    xml = model_dir / f"musicgen_decoder_static{suffix}.xml"
+    weights = model_dir / f"musicgen_decoder_combined_weights{suffix}.bin"
+    if not xml.is_file() or not weights.is_file():
+        raise FileNotFoundError(f"Missing {variant} {quantization} decoder assets")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    destination = output_dir / f"musicgen_decoder_{variant}_{quantization}.onnx"
+    print(json.dumps({"stage": "decoder-export-start", "variant": variant,
+                      "quantization": quantization, "weights_bytes": weights.stat().st_size}), flush=True)
+    detect_domain(xml)
+    graph = openvino_xml_to_onnx_graph(xml, weights)
+    print(json.dumps({"stage": "decoder-graph-loaded", "nodes": len(graph.graph.node)}), flush=True)
+    graph = convert(graph, print_passes=False, target_opset=19)
+    print(json.dumps({"stage": "decoder-graph-converted", "nodes": len(graph.graph.node)}), flush=True)
+    onnx.save_model(graph, str(destination), save_as_external_data=True,
+                    all_tensors_to_one_file=True,
+                    location=destination.name + ".data", size_threshold=1024)
+    onnx.checker.check_model(str(destination))
+    print(json.dumps({"stage": "decoder-export-complete", "variant": variant,
+                      "quantization": quantization,
+                      "nodes": len(graph.graph.node),
+                      "inputs": len(graph.graph.input),
+                      "outputs": len(graph.graph.output),
+                      "onnx": str(destination)}), flush=True)
+
+
 def reference(model_root: Path, output_dir: Path) -> None:
     import openvino as ov
 
@@ -93,7 +127,7 @@ def directml(output_dir: Path, device_ids: list[int]) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("export", "reference", "directml"))
+    parser.add_argument("mode", choices=("export", "export-decoder", "reference", "directml"))
     parser.add_argument("--model-root", type=Path)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--converter-path", type=Path,
@@ -102,6 +136,8 @@ def main() -> None:
                         help="Optional ONNX 1.18 installation for openvino2onnx 1.1")
     parser.add_argument("--device-id", type=int, action="append",
                         help="DXGI adapter index; repeat to try candidates in order")
+    parser.add_argument("--variant", choices=("mono", "stereo"), default="mono")
+    parser.add_argument("--quantization", choices=("fp16", "int8"), default="int8")
     args = parser.parse_args()
     if args.converter_path:
         sys.path.insert(0, str(args.converter_path))
@@ -111,6 +147,8 @@ def main() -> None:
         parser.error("--model-root is required for export and reference")
     if args.mode == "export":
         export(args.model_root, args.output_dir)
+    elif args.mode == "export-decoder":
+        export_decoder(args.model_root, args.output_dir, args.variant, args.quantization)
     elif args.mode == "reference":
         reference(args.model_root, args.output_dir)
     else:
