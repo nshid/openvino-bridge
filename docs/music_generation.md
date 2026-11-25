@@ -95,6 +95,28 @@ models and have not passed a DirectML run. The DirectML probe requires actual
 `DmlExecutionProvider` node events; an ONNX Runtime CPU fallback fails the
 probe.
 
+An offline inventory of the installed decoder graphs gives this memory floor
+for either mono or stereo. It counts the static weight file and all declared
+past-key/value cache inputs. It excludes activations, compiled operators,
+temporary buffers, allocator overhead, and any other model resident at the
+same time. It is therefore unsuitable as a VRAM capacity guarantee.
+
+| Decoder weights | Weights | Attention cache inputs | Combined floor |
+| --- | ---: | ---: | ---: |
+| FP16 | 705 MB | 428 MB | 1,133 MB |
+| INT8 | 353 MB | 428 MB | 781 MB |
+
+Run `python tests/analyze_musicgen_gpu_memory.py --model-root
+'<path-to-musicgen-models>'` to recalculate these values for another model
+package. The 99-input decoder includes 24 layers of self- and cross-attention
+cache. Moving the full cache to and from host memory on every generated token
+would likely erase GPU speed gains. A viable DirectML worker should first
+prove a real GPU node run on the correct DXGI adapter, then keep persistent
+cache buffers on device with ONNX Runtime I/O binding. It should compile only
+the necessary stage on the small GPU and measure memory and tokens per second
+before exposing an AMD GPU menu choice. CPU prompt encoding and context
+prefill can remain separate until their GPU placement is justified by timing.
+
 Run `export` and `reference` with an environment containing OpenVINO,
 `openvino2onnx==1.1.0`, and a compatible ONNX version such as `1.18.0`.
 Run `directml` with an environment containing `onnxruntime-directml` and NumPy:
@@ -105,7 +127,8 @@ Run `directml` with an environment containing `onnxruntime-directml` and NumPy:
 & '<openvino-python>' tests/probe_musicgen_gpu.py reference `
   --model-root '<path-to-musicgen-models>' --output-dir trial-output/musicgen-gpu
 & '<directml-python>' tests/probe_musicgen_gpu.py directml `
-  --output-dir trial-output/musicgen-gpu
+  --output-dir trial-output/musicgen-gpu `
+  --device-id 0 --device-id 1
 ```
 
 The next GPU gate is a one-token decoder inference with its 24-layer key/value
