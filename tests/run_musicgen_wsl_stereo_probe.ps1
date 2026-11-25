@@ -1,10 +1,17 @@
 # Launch the Linux stereo probe from an interactive Windows PowerShell session.
+param([switch]$RestartWslService)
+
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
-$script = Join-Path $PSScriptRoot 'run_musicgen_wsl_stereo_probe.sh'
-$linuxScript = (& wsl.exe -d Ubuntu-22.04 -- wslpath -u $script).Trim()
-if ($LASTEXITCODE -ne 0 -or -not $linuxScript) {
-    throw 'Could not map the stereo probe path into Ubuntu-22.04.'
+$script = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot 'run_musicgen_wsl_stereo_probe.sh')).Path
+if ($script -notmatch '^[A-Za-z]:\\') {
+    throw 'The stereo probe must be on a Windows drive mounted in WSL.'
+}
+$linuxScript = '/mnt/' + $script.Substring(0, 1).ToLowerInvariant() + $script.Substring(2).Replace('\', '/')
+
+if ($RestartWslService) {
+    Restart-Service -Name WslService -Force -ErrorAction Stop
+    Write-Output 'WSL service restarted before the single Ubuntu launch.'
 }
 
 Add-Type @'
