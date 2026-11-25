@@ -79,7 +79,10 @@ mono validation uses the previously installed extension and is unaffected.
 
 The previous DirectML logits probe selected adapter index 0 and received
 `0xC0262002`. [ONNX Runtime's DML provider source](https://github.com/microsoft/onnxruntime/blob/main/onnxruntime/core/providers/dml/dml_provider_factory.cc) raises this code when a
-selected adapter is a software display adapter. The probe now accepts a list
+selected adapter is a software display adapter. This does not establish that
+adapter 0 is software in a normal Audacity session: the music separation bridge
+has used DirectML on adapter 0, and the failed probe ran in a different process
+environment. The probe now accepts a list
 of adapter indices and requires real DML node execution. The adapter test,
 decoder export, memory bound, and short GPU generation remain unvalidated;
 the CPU route remains the available MusicGen device.
