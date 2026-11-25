@@ -52,6 +52,29 @@ def export_decoder(model_root: Path, output_dir: Path, variant: str,
                       "quantization": quantization, "weights_bytes": weights.stat().st_size}), flush=True)
     detect_domain(xml)
     from openvino2onnx.domain.intel.openvino import xml_frontend
+    from openvino2onnx.domain.intel.openvino.passes.op.constant import Const
+    from openvino2onnx.domain.intel.openvino.passes.op.convert import Convert
+
+    # The generic graph rewriter repeatedly searches the full 5,458-node
+    # decoder for each of 1,834 constants and 795 casts. These two rewrites
+    # replace a single node without changing edges, so batch them in place.
+    def batched_conversion(expected_op_type):
+        def apply(self, graph):
+            count = 0
+            for key in list(graph.nodes):
+                node = graph.nodes[key]["pb"]
+                if node.op_type == expected_op_type:
+                    graph.nodes[key]["pb"] = self.replace(graph, node)
+                    count += 1
+            print(json.dumps({"stage": "decoder-batch-convert",
+                              "op_type": expected_op_type, "nodes": count}), flush=True)
+            return graph
+        return apply
+
+    original_const_call = Const.__call__
+    original_convert_call = Convert.__call__
+    Const.__call__ = batched_conversion("Const")
+    Convert.__call__ = batched_conversion("Convert")
 
     original_ir_to_onnx = xml_frontend.ir_to_onnx
     start = time.monotonic()
@@ -68,6 +91,8 @@ def export_decoder(model_root: Path, output_dir: Path, variant: str,
         graph = openvino_xml_to_onnx_graph(xml, weights)
     finally:
         xml_frontend.ir_to_onnx = original_ir_to_onnx
+        Const.__call__ = original_const_call
+        Convert.__call__ = original_convert_call
     print(json.dumps({"stage": "decoder-graph-loaded", "nodes": len(graph.graph.node)}), flush=True)
     if not skip_optimization:
         graph = convert(graph, print_passes=False, target_opset=19)
