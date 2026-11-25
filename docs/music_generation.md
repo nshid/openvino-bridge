@@ -67,6 +67,12 @@ MusicGen supports OpenVINO GPU decoding on compatible Intel GPUs, but this
 Audacity 4 bridge has not wired or validated that route. AMD DirectML would
 require a separate compatible decoder export and inference path; the menu
 therefore does not offer an AMD GPU choice yet.
+On WSL 2, an AMD DirectML route would need a persistent Windows-side inference
+worker reached from the Linux bridge through shared job files and pipes, as
+the music separation bridge already does. The Linux Python ONNX Runtime CPU
+package does not supply DirectML. That WSL handoff would not by itself provide
+an AMD GPU route on native Linux; a separate Linux-compatible backend would be
+needed there.
 
 ## Stereo development status
 

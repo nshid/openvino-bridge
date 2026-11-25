@@ -33,6 +33,8 @@ run_dir="$(mktemp -d -- "$runtime/work/musicgen-stereo-probe.XXXXXXXX")"
 output="$run_dir/stereo-2s.wav"
 timestamp="$(date +%Y%m%d-%H%M%S)"
 copy="$project/trial-output/musicgen-stereo-wsl-2s-$timestamp.wav"
+windows_log="$project/trial-output/musicgen-stereo-wsl-2s-$timestamp.log"
+printf '%s\n' "$windows_log" > "$project/trial-output/musicgen-stereo-wsl-latest-log.txt"
 
 printf 'stage=probe-start model=%s output=%s\n' "$model_root" "$output"
 timeout --signal=TERM --kill-after=10s 2h "$python" \
@@ -41,11 +43,10 @@ timeout --signal=TERM --kill-after=10s 2h "$python" \
     --prompt 'Warm ambient piano with gentle drums' \
     --output "$output" --tokens 100 --channels 2 \
     --seed 1 --guidance 3 --top-k 250 --threads 2 \
-    2>&1 | tee "$run_dir/run.log"
+    2>&1 | tee "$run_dir/run.log" "$windows_log"
 
 "$python" "$project/tests/inspect_musicgen_audio.py" "$output" \
     --seconds 2 --channels 2 --seam-seconds 0 | tee "$run_dir/report.json"
 cp -- "$output" "$copy"
-cp -- "$run_dir/run.log" "$project/trial-output/musicgen-stereo-wsl-2s-$timestamp.log"
 cp -- "$run_dir/report.json" "$project/trial-output/musicgen-stereo-wsl-2s-$timestamp.json"
 printf 'stage=probe-complete windows_wav=%s\n' "$(wslpath -w "$copy")"
