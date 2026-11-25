@@ -317,7 +317,7 @@ std::string resumableJob(const fs::path& fresh, int steps, int tileFrames,
 }
 int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
     if (cancelRequested.load()) return error(result, "AudioSR was cancelled");
-    if (n != 10 && n != 11 && n != 12 && n != 15 && n != 17 && n != 18 && n != 20 && n != 21)
+    if (n != 10 && n != 11 && n != 12 && n != 15 && n != 17 && n != 18 && n != 20 && n != 21 && n != 22)
         return error(result, "Invalid AudioSR run arguments", EXT_STATUS_INVALID_ARGUMENT);
     for (uint32_t i = 0; i < 6; ++i) if (!stringArg(a, n, i)) return error(result, "Invalid path", EXT_STATUS_INVALID_ARGUMENT);
     if (!numberArg(a, n, 6) || !numberArg(a, n, 7) || !numberArg(a, n, 8) || !numberArg(a, n, 9))
@@ -377,7 +377,7 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
         return error(result, "Invalid noise suppression run settings", EXT_STATUS_INVALID_ARGUMENT);
     if (music && (n != 18 || resume || steps != 1))
         return error(result, "Invalid music separation run settings", EXT_STATUS_INVALID_ARGUMENT);
-    if (musicgen && (n != 21 || resume || steps != 1 ||
+    if (musicgen && ((n != 21 && n != 22) || resume || steps != 1 ||
                      std::string(a[17].as_string) != "CPU" ||
                      !stringArg(a, n, 18) || !numberArg(a, n, 19) || !numberArg(a, n, 20) ||
                      std::strlen(a[18].as_string) == 0 || std::strlen(a[18].as_string) > 512 ||
@@ -385,7 +385,9 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
                      std::floor(a[19].as_number) != a[19].as_number ||
                      std::fmod(a[19].as_number, 50) != 0 ||
                      a[20].as_number < 1 || a[20].as_number > 2048 ||
-                     std::floor(a[20].as_number) != a[20].as_number))
+                     std::floor(a[20].as_number) != a[20].as_number ||
+                     (n == 22 && (!numberArg(a, n, 21) ||
+                                  (a[21].as_number != 1 && a[21].as_number != 2)))))
         return error(result, "Invalid music generation run settings", EXT_STATUS_INVALID_ARGUMENT);
     if (noise && std::string(a[17].as_string) == "DML")
         return error(result, "Invalid noise suppression device", EXT_STATUS_INVALID_ARGUMENT);
@@ -417,7 +419,8 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
         + (noise || music || whisper || musicgen ? L" --device " + widen(a[17].as_string) : L"")
         + (musicgen ? L" --prompt " + quote(widen(a[18].as_string))
              + L" --tokens " + std::to_wstring(static_cast<int>(a[19].as_number))
-             + L" --top-k " + std::to_wstring(static_cast<int>(a[20].as_number)) : L"")
+             + L" --top-k " + std::to_wstring(static_cast<int>(a[20].as_number))
+             + L" --channels " + std::to_wstring(n == 22 ? static_cast<int>(a[21].as_number) : 1) : L"")
         + (whisper ? L" --speaker-labels " + std::wstring(a[19].as_number == 1 ? L"on" : L"off")
              + L" --speaker-prefix " + quote(widen(a[18].as_string))
              + L" --match-speakers " + std::wstring(n == 21 && a[20].as_number == 1 ? L"on" : L"off") : L"");
@@ -512,6 +515,7 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
         words.emplace_back("--prompt"); words.emplace_back(a[18].as_string);
         words.emplace_back("--tokens"); words.emplace_back(std::to_string(static_cast<int>(a[19].as_number)));
         words.emplace_back("--top-k"); words.emplace_back(std::to_string(static_cast<int>(a[20].as_number)));
+        words.emplace_back("--channels"); words.emplace_back(std::to_string(n == 22 ? static_cast<int>(a[21].as_number) : 1));
     }
     if (whisper) {
         words.emplace_back("--speaker-labels"); words.emplace_back(a[19].as_number == 1 ? "on" : "off");

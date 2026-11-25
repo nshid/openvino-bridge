@@ -1,0 +1,41 @@
+"""Check that stereo MusicGen codes reach separate EnCodec channels."""
+
+from pathlib import Path
+import tempfile
+
+import numpy as np
+
+from effects.music_generation import musicgen_mono_worker as worker
+
+
+class FakeEncodec:
+    def output(self, index):
+        return index
+
+    def __call__(self, inputs):
+        codes = inputs[0]
+        assert codes.shape == (1, 1, 4, 250)
+        return {0: np.full((1, 1, 160000), codes[0, 0, 0, 0], dtype=np.float32)}
+
+
+def main():
+    original = worker.compile_ir
+    worker.compile_ir = lambda *args, **kwargs: FakeEncodec()
+    try:
+        codes = np.ones((1, 1, 8, 50), dtype=np.int64)
+        codes[:, :, 1::2, :] = 2
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "stereo.wav"
+            audio = worker.decode_audio(None, Path(directory), codes, path, channels=2)
+            assert audio.shape == (2, 32000)
+            assert np.all(audio[0] == 1) and np.all(audio[1] == 2)
+            assert path.stat().st_size == 44 + 32000 * 2 * 4
+            restored = np.frombuffer(path.read_bytes(), dtype="<f4", offset=44)
+            assert np.all(restored[::2] == 1) and np.all(restored[1::2] == 2)
+    finally:
+        worker.compile_ir = original
+    print("MusicGen stereo codebook-to-WAV routing: OK")
+
+
+if __name__ == "__main__":
+    main()

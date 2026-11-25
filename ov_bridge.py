@@ -732,6 +732,8 @@ def main() -> int:
     parser.add_argument("--prompt", help="Text prompt for MusicGen")
     parser.add_argument("--tokens", type=int, help="MusicGen audio tokens, at 50 tokens per second")
     parser.add_argument("--top-k", type=int, help="MusicGen sampling top-k")
+    parser.add_argument("--channels", type=int, choices=(1, 2), default=1,
+                        help="MusicGen output channels: mono or native stereo")
     parser.add_argument("--experimental-silence-bypass", action="store_true",
                         help="Opt-in source bypass for exact-zero windows and a quiet final window")
     parser.add_argument("--threads", type=int, help="Override worker thread count")
@@ -771,7 +773,8 @@ def main() -> int:
                              top_k=args.top_k if args.top_k is not None else 250,
                              guidance=args.guidance if args.guidance is not None else 3.0,
                              seed=args.seed if args.seed is not None else 1,
-                             threads=args.threads or 2, decode_only=None)
+                             threads=args.threads or 2, channels=args.channels,
+                             decode_only=None)
         outcome = {}
         with hold_job_awake(args.output.parent.name, enabled, hours, outcome):
             generate(settings)

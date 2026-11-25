@@ -64,6 +64,26 @@ Audacity 4 bridge has not wired or validated that route. AMD DirectML would
 require a separate compatible decoder export and inference path; the menu
 therefore does not offer an AMD GPU choice yet.
 
+## Stereo development status
+
+The installed model package contains a native stereo variant. Its language
+model head produces eight codebooks rather than the mono model's four. The
+development branch now carries the selected channel count through the Audacity
+menu, native bridge, and worker; stereo context uses separate EnCodec passes
+for left and right channels and interleaves their codebooks. Stereo output
+decodes alternating codebooks into the two channels. The stereo model asset
+inventory, native argument boundary, and stereo checkpoint WAV reader passed
+structural checks. An actual stereo generation and listening comparison remain
+required before installing or publishing this branch. The running 300-second
+mono validation uses the previously installed extension and is unaffected.
+
+The previous DirectML logits probe selected adapter index 0 and received
+`0xC0262002`. [ONNX Runtime's DML provider source](https://github.com/microsoft/onnxruntime/blob/main/onnxruntime/core/providers/dml/dml_provider_factory.cc) raises this code when a
+selected adapter is a software display adapter. The probe now accepts a list
+of adapter indices and requires real DML node execution. The adapter test,
+decoder export, memory bound, and short GPU generation remain unvalidated;
+the CPU route remains the available MusicGen device.
+
 ### GPU conversion probe
 
 `tests/probe_musicgen_gpu.py` checks a small MusicGen logits stage before any

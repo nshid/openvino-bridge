@@ -36,6 +36,14 @@ $modelReady = $ModelRoot -and
     (Test-Path -LiteralPath (Join-Path $ModelRoot 'attention_mask_from_prepare_4d_causal_5s.raw') -PathType Leaf) -and
     (Test-Path -LiteralPath (Join-Path $ModelRoot 'encodec_5s.xml') -PathType Leaf) -and
     (Test-Path -LiteralPath (Join-Path $ModelRoot 'encodec_20s.xml') -PathType Leaf)
+$stereoReady = [bool]$modelReady
+foreach ($file in @('stereo\enc_to_dec_proj.xml', 'stereo\embed_tokens.xml',
+                   'stereo\lm_heads.xml', 'stereo\initial_cross_attn_kv_producer.xml',
+                   'stereo\musicgen_decoder_static.xml', 'stereo\musicgen_decoder_static0_5s.xml',
+                   'stereo\musicgen_decoder_combined_weights.bin',
+                   'stereo\sinusoidal_positional_embedding_weights_2048_1024.raw')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $ModelRoot $file) -PathType Leaf)) { $stereoReady = $false }
+}
 $canBuild = [bool](Get-Command cl.exe -ErrorAction SilentlyContinue)
 $headerReady = $false
 foreach ($dir in ($env:INCLUDE -split ';')) {
@@ -49,6 +57,7 @@ Write-Host "Target: $target"
 Write-Host "MusicGen models: $ModelRoot"
 Write-Host "Python: $Python"
 Write-Host "Models ready: $modelReady"
+Write-Host "Native stereo models ready: $stereoReady"
 Write-Host "MSVC, Windows SDK, and x64 target ready: $($canBuild -and $headerReady -and $archReady)"
 if ($CheckOnly) { return }
 if (Get-Process -Name Audacity4 -ErrorAction SilentlyContinue) {
@@ -99,6 +108,7 @@ try {
     $config = @{ music_generation = @{
         python = [System.IO.Path]::GetFullPath($Python)
         model_root = [System.IO.Path]::GetFullPath($ModelRoot)
+        stereo_available = $stereoReady
         job_root = [System.IO.Path]::GetFullPath($jobRoot)
         prevent_sleep_during_job = $true
         max_job_duration_hours = 36

@@ -18,6 +18,8 @@ function validateSettings(settings) {
         return "Guidance must be greater than 1 and at most 10.";
     if (!Number.isInteger(Number(settings.topK)) || Number(settings.topK) < 1 || Number(settings.topK) > 2048)
         return "Sampling top K must be a whole number from 1 to 2048.";
+    if (Number(settings.channels || 1) !== 1 && Number(settings.channels) !== 2)
+        return "Choose mono or stereo output.";
     return "";
 }
 
@@ -33,7 +35,10 @@ exports.createEffect = function () {
                   description: "Describe the music to generate (up to 512 characters)." },
                 { id: "duration", name: "Duration (seconds)", type: "double",
                   defaultValue: 5, max: 300, step: 1,
-                  description: "1–300 seconds (5 minutes); mono at 32 kHz. Long CPU jobs can take many hours." },
+                  description: "1–300 seconds (5 minutes) at 32 kHz. Long CPU jobs can take many hours." },
+                { id: "channels", name: "Output channels", type: "enum", defaultValue: "1",
+                  choices: [{ token: "1", name: "Mono" }, { token: "2", name: "Stereo" }],
+                  description: "Stereo uses the native stereo MusicGen model and separate left/right decoding." },
                 { id: "seed", name: "Seed", type: "double", defaultValue: 1, step: 1 },
                 { id: "guidance", name: "Guidance scale", type: "double",
                   defaultValue: 3, step: 0.1, description: "Greater than 1 and at most 10." },
@@ -54,6 +59,9 @@ exports.createEffect = function () {
             const config = JSON.parse(invoke(lib, "read_text", [configPath]));
             const mg = config.music_generation || {};
             if (!mg.python || !mg.model_root) throw new Error("MusicGen Python or model is not configured.");
+            const channels = Number(settings.channels || 1);
+            if (channels === 2 && !mg.stereo_available)
+                throw new Error("Stereo MusicGen model assets are not installed.");
             const edit = Project.beginEdit("OpenVINO Music Generation", session);
             const start = Number(edit.selection.start);
             const jobDir = invoke(lib, "job_dir", mg.job_root ? [mg.job_root] : []);
@@ -68,7 +76,7 @@ exports.createEffect = function () {
                           "off", Number(settings.seed), Number(settings.guidance),
                           settings.preventSystemSleep !== false ? 1 : 0, hours, "CPU",
                           String(settings.prompt).trim(), Number(settings.duration) * 50,
-                          Number(settings.topK)];
+                          Number(settings.topK), channels];
             running = true;
             progress = 0.02;
             return lib.dispatchWorker("run", args).then(function () {
@@ -77,14 +85,15 @@ exports.createEffect = function () {
                 try {
                     const info = JSON.parse(invoke(lib, "reader_info", [reader]));
                     const expected = Number(settings.duration) * 32000;
-                    if (info.channels !== 1 || info.rate !== 32000 || info.frames !== expected)
+                    if (info.channels !== channels || info.rate !== 32000 || info.frames !== expected)
                         throw new Error("Unexpected MusicGen WAV format: " + JSON.stringify(info));
-                    const writer = edit.createAudioWriter({ channelCount: 1, sampleRate: 32000 });
+                    const writer = edit.createAudioWriter({ channelCount: channels, sampleRate: 32000 });
                     let done = 0;
                     while (done < expected) {
                         const want = Math.min(CHUNK, expected - done);
                         const chunk = writer.createChunk(want);
-                        const got = invoke(lib, "reader_read", [reader, chunk.channels[0]]);
+                        const got = invoke(lib, "reader_read", channels === 2 ?
+                            [reader, chunk.channels[0], chunk.channels[1]] : [reader, chunk.channels[0]]);
                         if (got !== want || !writer.write(chunk))
                             throw new Error("Could not import generated audio.");
                         done += got;

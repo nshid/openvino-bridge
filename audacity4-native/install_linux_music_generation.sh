@@ -8,7 +8,7 @@ Usage: bash audacity4-native/install_linux_music_generation.sh [--model-root /pa
        [--runtime-dir /writable/path] [--extension-dir /path/to/Audacity4/extensions/openvino-bridge-music-generation]
        [--check-only]
 
-Installs a separate Audacity 4 MusicGen extension for bounded mono CPU jobs.
+Installs a separate Audacity 4 MusicGen extension for bounded CPU jobs.
 Close Audacity before installation. Existing extension files are backed up.
 EOF
 }
@@ -65,6 +65,13 @@ model_root="$(realpath -m -- "$model_root")"
 for file in t5.xml musicgen-small-tokenizer.xml mono/musicgen_decoder_static.xml mono/musicgen_decoder_static0_5s.xml encodec_encoder_5s.xml encodec_encoder_combined_weights.bin attention_mask_from_prepare_4d_causal_5s.raw encodec_5s.xml encodec_20s.xml; do
     [[ -f "$model_root/$file" ]] || { echo "Missing MusicGen asset: $file" >&2; exit 2; }
 done
+stereo_ready=1
+for file in stereo/enc_to_dec_proj.xml stereo/embed_tokens.xml stereo/lm_heads.xml \
+            stereo/initial_cross_attn_kv_producer.xml stereo/musicgen_decoder_static.xml \
+            stereo/musicgen_decoder_static0_5s.xml stereo/musicgen_decoder_combined_weights.bin \
+            stereo/sinusoidal_positional_embedding_weights_2048_1024.raw; do
+    [[ -f "$model_root/$file" ]] || stereo_ready=0
+done
 if [[ "$runtime_dir" == "$extension_parent" || "$runtime_dir" == "$extension_parent"/* ||
       "$extension_dir" == "$runtime_dir" || "$extension_dir" == "$runtime_dir"/* ]]; then
     echo 'Keep the runtime outside Audacity extensions.' >&2; exit 2
@@ -73,6 +80,7 @@ python="$runtime_dir/venv-musicgen/bin/python"
 echo "MusicGen models: $model_root"
 echo "Extension: $extension_dir"
 echo "Python: $python"
+echo "Native stereo models ready: $stereo_ready"
 if ((check_only)); then exit 0; fi
 if pgrep -u "$(id -u)" -f '[a]udacity4portable' >/dev/null 2>&1; then
     echo 'Close Audacity 4 before installing MusicGen.' >&2; exit 2
@@ -99,15 +107,16 @@ cp -- "$project/ov_bridge.py" "$project/awake_clock.py" \
 cp -- "$project/effects/music_generation/musicgen_mono_worker.py" "$stage/effects/music_generation/"
 cp -- "$project/effects/audio_sr/audio_sr_float_wav.py" \
     "$project/effects/audio_sr/audio_sr_eta_history.py" "$stage/effects/audio_sr/"
-"$python" - "$stage/bridge_config.json" "$model_root" "$python" "$job_root" <<'PY'
+"$python" - "$stage/bridge_config.json" "$model_root" "$python" "$job_root" "$stereo_ready" <<'PY'
 import json
 import sys
 from pathlib import Path
-target, model, python, jobs = sys.argv[1:]
+target, model, python, jobs, stereo_ready = sys.argv[1:]
 config = {"music_generation": {
     "python": python,
     "model_root": model,
     "job_root": jobs,
+    "stereo_available": stereo_ready == "1",
     "prevent_sleep_during_job": True,
     "max_job_duration_hours": 36,
 }}

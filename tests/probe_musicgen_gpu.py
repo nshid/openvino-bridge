@@ -44,7 +44,7 @@ def reference(model_root: Path, output_dir: Path) -> None:
                       "peak": float(np.max(np.abs(expected)))}), flush=True)
 
 
-def directml(output_dir: Path) -> None:
+def directml(output_dir: Path, device_ids: list[int]) -> None:
     import onnxruntime as ort
 
     with np.load(output_dir / "lm_reference.npz") as saved:
@@ -54,30 +54,41 @@ def directml(output_dir: Path) -> None:
     options.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
     options.enable_profiling = True
     options.profile_file_prefix = str(output_dir / "lm_profile")
-    session = ort.InferenceSession(
-        str(output_dir / "lm_heads.onnx"), sess_options=options,
-        providers=[("DmlExecutionProvider", {"device_id": 0}), "CPUExecutionProvider"])
-    if "DmlExecutionProvider" not in session.get_providers():
-        raise RuntimeError("DirectML session creation failed; CPU fallback is not a GPU result")
-    model_input = session.get_inputs()[0]
-    actual = np.asarray(session.run(None, {model_input.name: sample})[0])
-    events = json.loads(Path(session.end_profiling()).read_text(encoding="utf-8"))
-    counts: dict[str, int] = {}
-    for event in events:
-        if event.get("cat") == "Node":
-            provider = event.get("args", {}).get("provider", "unknown")
-            counts[provider] = counts.get(provider, 0) + 1
-    if not counts.get("DmlExecutionProvider"):
-        raise RuntimeError(f"No nodes executed on DirectML: {counts}")
-    if actual.shape != expected.shape or not np.isfinite(actual).all():
-        raise RuntimeError("DirectML output has an unexpected shape or nonfinite values")
-    delta = actual.astype(np.float64) - expected.astype(np.float64)
-    result = {"stage": "directml", "node_providers": counts,
-              "rmse": float(np.sqrt(np.mean(delta ** 2))),
-              "max_abs_difference": float(np.max(np.abs(delta))),
-              "reference_peak": float(np.max(np.abs(expected))),
-              "directml_peak": float(np.max(np.abs(actual)))}
-    print(json.dumps(result), flush=True)
+    failures = {}
+    for device_id in device_ids:
+        try:
+            session = ort.InferenceSession(
+                str(output_dir / "lm_heads.onnx"), sess_options=options,
+                providers=[("DmlExecutionProvider", {"device_id": device_id}),
+                           "CPUExecutionProvider"])
+            if "DmlExecutionProvider" not in session.get_providers():
+                raise RuntimeError("DirectML session creation failed; CPU fallback is not a GPU result")
+            model_input = session.get_inputs()[0]
+            actual = np.asarray(session.run(None, {model_input.name: sample})[0])
+            events = json.loads(Path(session.end_profiling()).read_text(encoding="utf-8"))
+            counts: dict[str, int] = {}
+            for event in events:
+                if event.get("cat") == "Node":
+                    provider = event.get("args", {}).get("provider", "unknown")
+                    counts[provider] = counts.get(provider, 0) + 1
+            if not counts.get("DmlExecutionProvider"):
+                raise RuntimeError(f"No nodes executed on DirectML: {counts}")
+            if actual.shape != expected.shape or not np.isfinite(actual).all():
+                raise RuntimeError("DirectML output has an unexpected shape or nonfinite values")
+            delta = actual.astype(np.float64) - expected.astype(np.float64)
+            result = {"stage": "directml", "device_id": device_id,
+                      "node_providers": counts,
+                      "rmse": float(np.sqrt(np.mean(delta ** 2))),
+                      "max_abs_difference": float(np.max(np.abs(delta))),
+                      "reference_peak": float(np.max(np.abs(expected))),
+                      "directml_peak": float(np.max(np.abs(actual)))}
+            print(json.dumps(result), flush=True)
+            return
+        except Exception as error:
+            failures[device_id] = str(error)
+            print(json.dumps({"stage": "directml-adapter-rejected", "device_id": device_id,
+                              "error": str(error)}), flush=True)
+    raise RuntimeError(f"No candidate adapter executed MusicGen logits on DirectML: {failures}")
 
 
 def main() -> None:
@@ -89,6 +100,8 @@ def main() -> None:
                         help="Optional isolated openvino2onnx installation")
     parser.add_argument("--onnx-path", type=Path,
                         help="Optional ONNX 1.18 installation for openvino2onnx 1.1")
+    parser.add_argument("--device-id", type=int, action="append",
+                        help="DXGI adapter index; repeat to try candidates in order")
     args = parser.parse_args()
     if args.converter_path:
         sys.path.insert(0, str(args.converter_path))
@@ -101,7 +114,7 @@ def main() -> None:
     elif args.mode == "reference":
         reference(args.model_root, args.output_dir)
     else:
-        directml(args.output_dir)
+        directml(args.output_dir, args.device_id or [0])
 
 
 if __name__ == "__main__":
