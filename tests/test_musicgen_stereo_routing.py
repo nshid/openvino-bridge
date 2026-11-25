@@ -35,6 +35,14 @@ def main():
             assert np.all(restored[::2] == 1) and np.all(restored[1::2] == 2)
             report = inspect(path, seconds=1, seam_seconds=0, channels=2)
             assert report["channels"] == 2 and report["frames"] == 32000
+
+            seam_audio = np.zeros((2, 64000), dtype=np.float32)
+            seam_audio[0, :32000], seam_audio[0, 32000:] = 1, 2
+            seam_audio[1, :32000], seam_audio[1, 32000:] = 4, 7
+            seam_path = Path(directory) / "stereo-seam.wav"
+            worker.write_float32(seam_path, seam_audio, 32000)
+            seam_report = inspect(seam_path, seconds=2, seam_seconds=1, channels=2)
+            assert seam_report["seam"]["sample_jump"] == 3
     finally:
         worker.compile_ir = original
     print("MusicGen stereo codebook-to-WAV routing: OK")
