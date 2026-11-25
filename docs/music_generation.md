@@ -15,8 +15,9 @@ completed on a two-core system in about five hours and 23 minutes. Its final
 32 kHz mono float WAV has 9,600,000 finite frames, RMS 0.309, and peak 1.184.
 A listener found the five-minute output satisfactory and continuous. The
 first 20-second seam has a 0.406 sample jump in the objective report, so
-other content still needs a seam listening check. Native Linux hardware,
-stereo, and GPU devices remain unvalidated.
+other content still needs a seam listening check. A two-second stereo WSL 2
+CPU probe also completed; native Linux hardware and GPU generation remain
+unvalidated.
 
 On a two-core CPU, the cold six-second standalone trial took about twenty-five
 minutes. The first 20-second segment of the WSL 2 continuation trial took
@@ -83,26 +84,33 @@ menu, native bridge, and worker; stereo context uses separate EnCodec passes
 for left and right channels and interleaves their codebooks. Stereo output
 decodes alternating codebooks into the two channels. The stereo model asset
 inventory, native argument boundary, and stereo checkpoint WAV reader passed
-structural checks. An actual stereo generation and listening comparison remain
-required before installing or publishing this branch. The running 300-second
-mono validation uses the previously installed extension and is unaffected.
+structural checks. A two-second WSL 2 stereo generation completed as a 32 kHz,
+64,000-frame, two-channel float WAV. The channels differ (left RMS 0.208,
+right RMS 0.247, correlation 0.656), so this is not duplicated mono. A stereo
+listening comparison and a longer stereo run remain before installation or
+publication. The completed 300-second Windows run used the installed mono
+extension.
 
-The previous DirectML logits probe selected adapter index 0 and received
-`0xC0262002`. [ONNX Runtime's DML provider source](https://github.com/microsoft/onnxruntime/blob/main/onnxruntime/core/providers/dml/dml_provider_factory.cc) raises this code when a
-selected adapter is a software display adapter. This does not establish that
-adapter 0 is software in a normal Audacity session: the music separation bridge
-has used DirectML on adapter 0, and the failed probe ran in a different process
-environment. The probe now accepts a list
-of adapter indices and requires real DML node execution. The adapter test,
-decoder export, memory bound, and short GPU generation remain unvalidated;
-the CPU route remains the available MusicGen device.
+An earlier DirectML logits probe received `0xC0262002` when selecting adapter
+0. A later probe in a different process environment ran a real
+`DmlExecutionProvider` logits node on adapter 0. Its output matched the
+OpenVINO CPU reference with 6.51e-8 RMSE and 9.54e-7 maximum absolute
+difference. This validates the small logits stage and adapter access only.
+An INT8 mono decoder export, with generic ONNX optimization skipped, also
+passed ONNX validation. A one-token DirectML run matched an OpenVINO CPU
+reference across all 49 outputs (worst RMSE 4.84e-6, worst absolute difference
+1.79e-5), and profiling recorded a DirectML node. A subsequent five-token
+benchmark could not initialize DirectML: ONNX Runtime reported `887A0007`
+(the GPU would not accept more commands) and fell back to CPU. Sustained
+decoder inference, EnCodec, and short GPU generation remain unvalidated; CPU
+remains the available MusicGen device.
 
 ### GPU conversion probe
 
 `tests/probe_musicgen_gpu.py` checks a small MusicGen logits stage before any
 GPU option is exposed in Audacity. The installed OpenVINO IR logits model was
-converted to ONNX opset 19, and the converted model matched OpenVINO CPU
-output exactly for a fixed 251-token input. This establishes conversion parity
+converted to ONNX opset 19, and a DirectML run matched OpenVINO CPU closely
+for a fixed 251-token input. This establishes conversion parity
 for that stage only. The autoregressive decoder and EnCodec are separate
 models and have not passed a DirectML run. The DirectML probe requires actual
 `DmlExecutionProvider` node events; an ONNX Runtime CPU fallback fails the
@@ -156,12 +164,16 @@ Run `directml` with an environment containing `onnxruntime-directml` and NumPy:
 The next GPU gate is a one-token decoder inference with its 24-layer key/value
 cache, followed by EnCodec and a short end-to-end generation. CPU and GPU
 audio quality can be compared only after those stages execute on a GPU.
-An isolated `export-decoder --variant mono --quantization int8` attempt on a
-two-core Windows CPU was stopped after about ten minutes without an ONNX
-artifact. It remained active within roughly 1.1 GB working memory. This is a
-conversion-time observation, not evidence that the decoder is incompatible
-with DirectML. The exporter now marks graph load and conversion separately to
-locate the slow stage on a faster host.
+The full generic optimization path expanded the 353 MB INT8 decoder tensor
+payload to roughly 1.41 GB. That trial was stopped before ONNX validation and
+its oversized artifact was removed. An isolated converter diagnostic batched
+`Const` and `Convert` rewrites and skipped generic optimization. It produced
+a validated 99-input, 49-output decoder ONNX model with about 353 MB of tensor
+payload. The exporter now moves simple Constant tensors into external ONNX
+data and aborts before writing if the payload exceeds its configurable limit.
+These converter diagnostics are not changes to the installed Audacity bridge.
+Run `tests/probe_musicgen_decoder_token.py` to compare one token against an
+OpenVINO CPU reference; repeated DirectML operation still needs validation.
 
 Run the structural probe against an installed model package:
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
@@ -32,7 +33,8 @@ def export(model_root: Path, output_dir: Path) -> None:
 
 
 def export_decoder(model_root: Path, output_dir: Path, variant: str,
-                   quantization: str) -> None:
+                   quantization: str, skip_optimization: bool,
+                   max_tensor_bytes: int) -> None:
     """Convert the fixed-cache decoder to a standalone ONNX diagnostic asset."""
     import onnx
     from openvino2onnx import convert
@@ -49,10 +51,52 @@ def export_decoder(model_root: Path, output_dir: Path, variant: str,
     print(json.dumps({"stage": "decoder-export-start", "variant": variant,
                       "quantization": quantization, "weights_bytes": weights.stat().st_size}), flush=True)
     detect_domain(xml)
-    graph = openvino_xml_to_onnx_graph(xml, weights)
+    from openvino2onnx.domain.intel.openvino import xml_frontend
+
+    original_ir_to_onnx = xml_frontend.ir_to_onnx
+    start = time.monotonic()
+
+    def timed_ir_to_onnx(*args, **kwargs):
+        result = original_ir_to_onnx(*args, **kwargs)
+        print(json.dumps({"stage": "decoder-ir-parsed",
+                          "seconds": round(time.monotonic() - start, 2),
+                          "nodes": len(result.graph.node)}), flush=True)
+        return result
+
+    xml_frontend.ir_to_onnx = timed_ir_to_onnx
+    try:
+        graph = openvino_xml_to_onnx_graph(xml, weights)
+    finally:
+        xml_frontend.ir_to_onnx = original_ir_to_onnx
     print(json.dumps({"stage": "decoder-graph-loaded", "nodes": len(graph.graph.node)}), flush=True)
-    graph = convert(graph, print_passes=False, target_opset=19)
-    print(json.dumps({"stage": "decoder-graph-converted", "nodes": len(graph.graph.node)}), flush=True)
+    if not skip_optimization:
+        graph = convert(graph, print_passes=False, target_opset=19)
+    print(json.dumps({"stage": "decoder-graph-converted", "nodes": len(graph.graph.node),
+                      "optimization_skipped": skip_optimization}), flush=True)
+    # Constant tensor attributes stay inline in a protobuf. Move the simple
+    # value constants into initializers so ONNX can store them as external data.
+    remaining = []
+    moved = 0
+    for node in graph.graph.node:
+        if (node.op_type == "Constant" and len(node.output) == 1
+                and len(node.attribute) == 1 and node.attribute[0].name == "value"
+                and node.attribute[0].HasField("t")):
+            tensor = graph.graph.initializer.add()
+            tensor.CopyFrom(node.attribute[0].t)
+            tensor.name = node.output[0]
+            moved += 1
+        else:
+            remaining.append(node)
+    graph.graph.ClearField("node")
+    graph.graph.node.extend(remaining)
+    tensor_bytes = sum(len(t.raw_data) for t in graph.graph.initializer)
+    tensor_bytes += sum(len(attr.t.raw_data) for node in graph.graph.node
+                        for attr in node.attribute if attr.HasField("t"))
+    print(json.dumps({"stage": "decoder-tensor-inventory", "tensor_bytes": tensor_bytes,
+                      "constants_moved": moved, "nodes": len(graph.graph.node)}), flush=True)
+    if tensor_bytes > max_tensor_bytes:
+        raise RuntimeError(f"Decoder tensor payload {tensor_bytes} exceeds diagnostic "
+                           f"limit {max_tensor_bytes}; no ONNX file was written")
     onnx.save_model(graph, str(destination), save_as_external_data=True,
                     all_tensors_to_one_file=True,
                     location=destination.name + ".data", size_threshold=1024)
@@ -138,6 +182,10 @@ def main() -> None:
                         help="DXGI adapter index; repeat to try candidates in order")
     parser.add_argument("--variant", choices=("mono", "stereo"), default="mono")
     parser.add_argument("--quantization", choices=("fp16", "int8"), default="int8")
+    parser.add_argument("--skip-optimization", action="store_true",
+                        help="Diagnostic: save converted IR before generic ONNX passes")
+    parser.add_argument("--max-tensor-bytes", type=int, default=800_000_000,
+                        help="Abort decoder export before writing an oversized file")
     args = parser.parse_args()
     if args.converter_path:
         sys.path.insert(0, str(args.converter_path))
@@ -148,7 +196,9 @@ def main() -> None:
     if args.mode == "export":
         export(args.model_root, args.output_dir)
     elif args.mode == "export-decoder":
-        export_decoder(args.model_root, args.output_dir, args.variant, args.quantization)
+        export_decoder(args.model_root, args.output_dir, args.variant,
+                       args.quantization, args.skip_optimization,
+                       args.max_tensor_bytes)
     elif args.mode == "reference":
         reference(args.model_root, args.output_dir)
     else:
