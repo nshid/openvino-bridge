@@ -6,6 +6,7 @@ import tempfile
 import numpy as np
 
 from effects.music_generation import musicgen_mono_worker as worker
+from inspect_musicgen_audio import inspect
 
 
 class FakeEncodec:
@@ -32,6 +33,8 @@ def main():
             assert path.stat().st_size == 44 + 32000 * 2 * 4
             restored = np.frombuffer(path.read_bytes(), dtype="<f4", offset=44)
             assert np.all(restored[::2] == 1) and np.all(restored[1::2] == 2)
+            report = inspect(path, seconds=1, seam_seconds=0, channels=2)
+            assert report["channels"] == 2 and report["frames"] == 32000
     finally:
         worker.compile_ir = original
     print("MusicGen stereo codebook-to-WAV routing: OK")
