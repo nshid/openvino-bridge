@@ -7,6 +7,8 @@ param(
     [string]$Stereo = 'Auto',
     [ValidateSet('Auto', 'Enable', 'Disable')]
     [string]$AmdGpu = 'Auto',
+    [ValidateSet('Auto', 'Enable', 'Disable')]
+    [string]$IntelGpu = 'Auto',
     [string]$GpuDecoderOnnx = '',
     [switch]$CheckOnly
 )
@@ -76,8 +78,22 @@ Write-Host "Models ready: $modelReady"
 Write-Host "Native stereo models ready: $stereoReady"
 Write-Host "Stereo option: $Stereo; enabled in MusicGen: $stereoEnabled"
 Write-Host "AMD GPU option: $AmdGpu; decoder ready: $gpuModelReady; enabled: $gpuEnabled"
+Write-Host "Intel GPU option: $IntelGpu"
 Write-Host "MSVC, Windows SDK, and x64 target ready: $($canBuild -and $headerReady -and $archReady)"
-if ($CheckOnly) { return }
+if ($CheckOnly) {
+    $intelGpuProbe = ''
+    if ($IntelGpu -ne 'Disable' -and (Test-Path -LiteralPath $Python -PathType Leaf)) {
+        try {
+            $intelGpuProbe = & $Python (Join-Path $PSScriptRoot 'probe_musicgen_openvino_gpu.py') --device 2>$null
+            if ($LASTEXITCODE -ne 0) { $intelGpuProbe = '' }
+        } catch { $intelGpuProbe = '' }
+    }
+    Write-Host "Intel OpenVINO GPU device: $(if ($intelGpuProbe) { $intelGpuProbe } else { 'none detected' })"
+    if ($IntelGpu -eq 'Enable' -and -not $intelGpuProbe) {
+        throw 'Intel GPU was selected, but OpenVINO cannot see an Intel GPU.'
+    }
+    return
+}
 if (Get-Process -Name Audacity4 -ErrorAction SilentlyContinue) {
     throw 'Close Audacity 4 before installing MusicGen.'
 }
@@ -103,11 +119,15 @@ $ovVersion = & $Python -c 'import openvino as ov, openvino_tokenizers; print(ov.
 if ($LASTEXITCODE -ne 0 -or $ovVersion -notlike '2026.4.1*') {
     throw 'MusicGen requires OpenVINO 2026.4.1 and its matching tokenizer extension.'
 }
-$openvinoGpuAvailable = & $Python (Join-Path $PSScriptRoot 'probe_musicgen_openvino_gpu.py')
-if ($LASTEXITCODE -ne 0 -or $openvinoGpuAvailable -notin @('true', 'false')) {
+$openvinoGpuDevice = & $Python (Join-Path $PSScriptRoot 'probe_musicgen_openvino_gpu.py') --device
+if ($LASTEXITCODE -ne 0) {
     throw 'Could not inspect available OpenVINO GPU devices.'
 }
-Write-Host "Intel OpenVINO GPU available: $openvinoGpuAvailable"
+if ($IntelGpu -eq 'Enable' -and -not $openvinoGpuDevice) {
+    throw 'Intel GPU was selected, but OpenVINO cannot see an Intel GPU.'
+}
+if ($IntelGpu -eq 'Disable') { $openvinoGpuDevice = '' }
+Write-Host "Intel OpenVINO GPU device: $(if ($openvinoGpuDevice) { $openvinoGpuDevice } else { 'none' })"
 
 $extensionPath = [System.IO.Path]::GetFullPath($ExtensionRoot)
 $withinExtensions = $extensionPath.TrimEnd('\') + '\'
@@ -143,7 +163,8 @@ try {
         model_root = [System.IO.Path]::GetFullPath($ModelRoot)
         stereo_available = [bool]$stereoEnabled
         gpu_stereo_available = [bool]$gpuEnabled
-        openvino_gpu_available = ($openvinoGpuAvailable -eq 'true')
+        openvino_gpu_available = [bool]$openvinoGpuDevice
+        openvino_gpu_device = [string]$openvinoGpuDevice
         gpu = @{ decoder_onnx = $(if ($gpuEnabled) { [System.IO.Path]::GetFullPath($GpuDecoderOnnx) } else { '' }); device_id = 0 }
         job_root = [System.IO.Path]::GetFullPath($jobRoot)
         prevent_sleep_during_job = $true

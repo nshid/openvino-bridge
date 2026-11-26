@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import math
 import os
+import re
 import struct
 import sys
 import threading
@@ -198,7 +199,8 @@ def generate(args: argparse.Namespace) -> None:
             decoder = compile_ir(core, variant_root / f"musicgen_decoder_static{suffix}.xml",
                                  weights=variant_root / f"musicgen_decoder_combined_weights{suffix}.bin",
                                  reshape=decoder_shapes,
-                                 device="GPU" if decoder_backend == "openvino-gpu" else "CPU")
+                                 device=getattr(args, "openvino_device", "GPU")
+                                 if decoder_backend == "openvino-gpu" else "CPU")
             request = decoder.create_infer_request()
     with StartupStep("decoder-support", 0.085, 0.095 if args.tokens > 1000 else 0.10):
         embedding = compile_ir(core, variant_root / "embed_tokens.xml")
@@ -414,6 +416,8 @@ def main() -> None:
     parser.add_argument("--decoder-quantization", choices=("fp32", "int8"), default="fp32",
                         help="CPU decoder variant for a controlled INT8/DirectML comparison")
     parser.add_argument("--device-id", type=int, default=0)
+    parser.add_argument("--openvino-device", default="GPU",
+                        help="Installed Intel OpenVINO device ID, such as GPU.0")
     parser.add_argument("--prevent-system-sleep", action=argparse.BooleanOptionalAction,
                         default=True, help="Hold a Windows system power request for DirectML")
     parser.add_argument("--max-hours", type=float, default=12)
@@ -422,6 +426,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.decoder_backend == "directml" and not args.decoder_onnx:
         parser.error("--decoder-onnx is required for the DirectML decoder")
+    if args.decoder_backend == "openvino-gpu" and not re.fullmatch(r"GPU(?:\.\d+)?", args.openvino_device):
+        parser.error("--openvino-device must be GPU or a numbered GPU device")
     if not 0 < args.max_hours <= 36:
         parser.error("--max-hours must be in (0, 36]")
     if args.decoder_backend == "directml":

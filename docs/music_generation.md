@@ -66,10 +66,13 @@ and sampling settings. It validates that WAV before reusing it. Resuming
 restarts the sampling random number generator, so the continuation is a new
 draw rather than a bitwise replay of an uninterrupted run.
 
-The CPU worker compiles every stage on CPU. The Audacity 4 **GPU** menu option
-uses OpenVINO GPU decoding when the installer detects an Intel GPU; the other
-MusicGen stages remain on CPU. This Intel path follows the upstream device
-selection but has not yet had a full Audacity 4 listening test. When no Intel
+The CPU worker compiles every stage on CPU on Windows or native Linux. The
+Audacity 4 **GPU** menu option uses OpenVINO GPU decoding on a detected Intel
+device; the installer records that device ID so the worker uses the same GPU.
+The other MusicGen stages remain on CPU. Audacity 3 used an OpenCL-backed
+decoder and GPU cache buffers for this route; the Audacity 4 bridge currently
+uses OpenVINO's regular GPU infer request, so performance and quality still
+require hardware validation. When no Intel
 OpenVINO GPU is available, **GPU** selects the experimental AMD DirectML route
 if installed. That route requires a separately exported INT8 stereo ONNX decoder and ONNX Runtime DirectML on
 Windows. WSL 2 starts a persistent Windows worker; the Windows worker owns the
@@ -320,9 +323,10 @@ Stereo decoder parity passed for five bounded tokens, followed by one- and
 five-second end-to-end hybrid generation. The WSL handoff completed a
 one-second run with a persistent Windows worker, and the mixed Windows Python
 environment imports both OpenVINO and ONNX Runtime DirectML. A natural
-21-second continuation passed file and seam measurements. The next gates are
-a long generation, listening review, and Audacity GUI testing.
-Native Linux GPU generation remains unvalidated.
+21-second continuation passed file and seam measurements. Subsequent
+60-second Windows and WSL Audacity 4 GPU jobs passed listening review. A
+300-second stereo GPU job, Intel GPU hardware, and native Linux GPU generation
+remain unvalidated.
 
 The hybrid CLI requires a Windows Python environment with OpenVINO,
 OpenVINO Tokenizers, and ONNX Runtime DirectML. The development installers
@@ -423,14 +427,25 @@ then run:
   -GpuDecoderOnnx '<validated-stereo-int8-decoder.onnx>'
 ```
 
-Linux:
+For an Intel GPU on Windows, use `-IntelGpu Enable -AmdGpu Disable` instead of
+the AMD options above. `Auto` detects an Intel device; `Enable` requires one;
+`Disable` leaves the Intel GPU menu route off.
+
+Native Linux CPU or Intel GPU:
 
 ```bash
 bash audacity4-native/install_linux_music_generation.sh \
-  --model-root '/path/to/musicgen' --check-only
+  --model-root '/path/to/musicgen' --intel-gpu auto --amd-gpu disable --check-only
 bash audacity4-native/install_linux_music_generation.sh \
-  --model-root '/path/to/musicgen' --stereo enable --amd-gpu enable
+  --model-root '/path/to/musicgen' --stereo enable --intel-gpu auto --amd-gpu disable
 ```
+
+Use `--intel-gpu enable` to require an OpenVINO-visible Intel GPU, or
+`--intel-gpu disable` for CPU only. The Intel GPU route compiles the decoder on
+the detected device in the native Linux process; it does not use WSL or
+DirectML. On WSL 2 with the validated Windows worker, `--amd-gpu enable` also
+exposes the AMD DirectML route. Native Linux AMD GPU MusicGen needs a separate
+backend and is not enabled by this switch.
 
 Restart Audacity 4, then open **Generate → Extension → OpenVINO Bridge → OpenVINO
 Music Generation**. An empty project is sufficient; no source audio is needed.

@@ -33,6 +33,9 @@ to the ONNX export and its adjacent external weight data. Optional
 the Whisper model directory. `-RuntimeDir` and `-ExtensionRoot` override the
 user profile defaults. Windows AudioSR is detected and preserved; the bundle
 does not yet bootstrap it on a clean Windows machine.
+MusicGen accepts `-MusicGenIntelGpu Auto|Enable|Disable` and
+`-MusicGenAmdGpu Auto|Enable|Disable`. Intel decoding uses the OpenVINO device
+reported at installation; `Enable` requires that device to be present.
 
 ## Linux
 
@@ -51,6 +54,10 @@ development bundle. `audiosr` or `noise` refreshes the base Linux installer,
 which installs noise suppression too. Music separation requires
 `--music-model /path/to/htdemucs_fwd.onnx` and its adjacent external weight
 data. `--whisper-model-root` and `--runtime-dir` override their defaults.
+For native Linux Intel GPU, pass `--musicgen-intel-gpu enable` and
+`--musicgen-amd-gpu disable`; for native Linux CPU only, disable both GPU
+routes. The default `auto` exposes an Intel GPU only when OpenVINO detects one.
+AMD DirectML is available only through the configured Windows worker on WSL 2.
 Check-only mode reports selected assets without changing an extension. Each effect
 installer backs up its prior extension during an actual install.
 

@@ -42,7 +42,9 @@ class FakeCore:
 
 def main():
     assert probe.intel_gpu_available(FakeCore())
+    assert probe.intel_gpu_device(FakeCore()) == "GPU.0"
     assert not probe.intel_gpu_available(FakeCore("Radeon RX 550"))
+    assert probe.intel_gpu_device(FakeCore("Radeon RX 550")) == ""
     assert resolve_musicgen_device("GPU", {"openvino_gpu_available": True}, 1) == "OPENVINO_GPU"
     assert resolve_musicgen_device("GPU", {"gpu_stereo_available": True}, 2) == "DML"
     assert resolve_musicgen_device("CPU", {}, 1) == "CPU"
@@ -54,8 +56,9 @@ def main():
         else:
             raise AssertionError("Unavailable GPU route was accepted")
     core = FakeCore()
-    compile_ir(core, Path("decoder.xml"), reshape={"input": [2, 1]}, device="GPU")
-    assert core.compiled_device == "GPU"
+    compile_ir(core, Path("decoder.xml"), reshape={"input": [2, 1]},
+               device=probe.intel_gpu_device(core))
+    assert core.compiled_device == "GPU.0"
     print("MusicGen GPU backend selection: OK")
 
 

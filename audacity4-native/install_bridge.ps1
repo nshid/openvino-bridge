@@ -8,6 +8,8 @@ param(
     [string]$MusicGenStereo = 'Auto',
     [ValidateSet('Auto', 'Enable', 'Disable')]
     [string]$MusicGenAmdGpu = 'Auto',
+    [ValidateSet('Auto', 'Enable', 'Disable')]
+    [string]$MusicGenIntelGpu = 'Auto',
     [string]$MusicGenGpuDecoderOnnx = '',
     [string]$MusicCpuModel = '',
     [string]$MusicDmlModel = '',
@@ -58,7 +60,8 @@ foreach ($effect in $selected) {
         }
         'MusicGeneration' {
             $arguments = @{ ExtensionRoot = $ExtensionRoot; RuntimeDir = $RuntimeDir;
-                            Stereo = $MusicGenStereo; AmdGpu = $MusicGenAmdGpu }
+                            Stereo = $MusicGenStereo; AmdGpu = $MusicGenAmdGpu;
+                            IntelGpu = $MusicGenIntelGpu }
             if ($MusicGenModelRoot) { $arguments.ModelRoot = $MusicGenModelRoot }
             if ($MusicGenGpuDecoderOnnx) { $arguments.GpuDecoderOnnx = $MusicGenGpuDecoderOnnx }
             $installer = Join-Path $PSScriptRoot 'install_windows_music_generation.ps1'

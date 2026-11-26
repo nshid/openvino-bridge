@@ -802,6 +802,10 @@ def main() -> int:
                 raise ValueError("AMD GPU MusicGen requires Windows or the configured WSL handoff")
         if device == "OPENVINO_GPU" and mg.get("openvino_gpu_available") is not True:
             raise ValueError("Intel OpenVINO GPU was not detected during installation")
+        openvino_gpu_device = mg.get("openvino_gpu_device", "GPU")
+        if device == "OPENVINO_GPU" and (not isinstance(openvino_gpu_device, str)
+                                          or not re.fullmatch(r"GPU(?:\.\d+)?", openvino_gpu_device)):
+            raise ValueError("Invalid installed Intel OpenVINO GPU device ID")
         from argparse import Namespace
         from effects.music_generation.musicgen_mono_worker import generate
         settings = Namespace(model_root=model_root,
@@ -819,7 +823,8 @@ def main() -> int:
                                               else "openvino-cpu"),
                              decoder_onnx=Path(gpu["decoder_onnx"]) if device == "DML"
                              and os.name == "nt" else None,
-                             device_id=int(gpu.get("device_id", 0)) if device == "DML" else 0)
+                             device_id=int(gpu.get("device_id", 0)) if device == "DML" else 0,
+                             openvino_device=openvino_gpu_device)
         outcome = {}
         with hold_job_awake(args.output.parent.name,
                             enabled and not (device == "DML" and _is_wsl()),

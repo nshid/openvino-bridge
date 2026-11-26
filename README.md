@@ -117,9 +117,11 @@ found the Linux output acceptable. The two final WAV files were byte-identical.
 Both routes use a Windows DirectML decoder with OpenVINO CPU stages; the WSL
 route launches a persistent Windows worker and is not native Linux AMD GPU
 inference. The Windows job took about 81 minutes and the WSL-launched job about
-247 minutes on the tested system. The GPU option appears only when the
-development installer validates its models and runtime. Intel OpenVINO GPU and
-native Linux hardware remain unvalidated for MusicGen. See the
+247 minutes on the tested system. Native Linux MusicGen supports CPU and can
+select a detected Intel OpenVINO GPU for decoding without WSL; the Intel GPU
+route also exists on Windows. The development installers expose that device
+only when OpenVINO detects it. Intel GPU inference and native Linux hardware
+remain unvalidated for MusicGen. See the
 [music generation guide](docs/music_generation.md) for installation and tests.
 
 ## Whisper transcription
