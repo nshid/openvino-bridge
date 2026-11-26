@@ -38,6 +38,24 @@ def _audio_sr_file(name: str) -> Path:
     return candidate if candidate.is_file() else Path(__file__).with_name(name)
 
 
+def resolve_musicgen_device(requested: str, config: dict, channels: int) -> str:
+    """Map the user-facing GPU choice to an installed MusicGen backend."""
+    if requested == "GPU":
+        if config.get("openvino_gpu_available") is True:
+            return "OPENVINO_GPU"
+        if config.get("gpu_stereo_available") is True:
+            requested = "DML"
+        else:
+            raise ValueError("No MusicGen GPU backend is installed")
+    if requested == "DML":
+        if config.get("gpu_stereo_available") is not True or channels != 2:
+            raise ValueError("DirectML MusicGen requires installed stereo models")
+        return "DML"
+    if requested != "CPU":
+        raise ValueError("MusicGen device must be CPU or an installed GPU backend")
+    return "CPU"
+
+
 def _wall_seconds() -> float:
     """Sleep-inclusive clock, only for reporting a wake event."""
     return time.monotonic()
@@ -151,7 +169,8 @@ def _run_monitored(command: list[str], timeout_seconds: float | None = None,
                    heartbeat_seconds: float = 15.0,
                    environment: dict[str, str] | None = None,
                    stall_seconds: float = 900.0,
-                   chunk_timeout_seconds: float = 7200.0) -> int:
+                   chunk_timeout_seconds: float = 7200.0,
+                   session_timeout_seconds: float | None = None) -> int:
     """Stream progress, bounding each model chunk and output inactivity."""
     if (timeout_seconds is not None and timeout_seconds <= 0) \
             or stall_seconds <= 0 or chunk_timeout_seconds <= 0:
@@ -171,6 +190,7 @@ def _run_monitored(command: list[str], timeout_seconds: float | None = None,
     reader.start()
     started = awake_seconds()
     last_output = started
+    session_started: float | None = None
     chunk_started: float | None = None
     chunk_deadline: float | None = None
     chunk_budget = chunk_timeout_seconds
@@ -220,6 +240,10 @@ def _run_monitored(command: list[str], timeout_seconds: float | None = None,
                 print(line, end="", flush=True)
                 if line.strip():
                     last_output = awake_seconds()
+                if "stage=dml-decoder-session-create" in line:
+                    session_started = awake_seconds()
+                elif "stage=dml-decoder-session-ready" in line:
+                    session_started = None
                 if ("hybrid-vocoder heartbeat" in line
                         or "stage=vocoder-tile-retry" in line
                         or "stage=hybrid-vocoder-worker-start" in line
@@ -253,6 +277,11 @@ def _run_monitored(command: list[str], timeout_seconds: float | None = None,
                 while not lines.empty():
                     print(lines.get_nowait(), end="", flush=True)
                 return process.returncode
+            if (session_started is not None and session_timeout_seconds is not None
+                    and awake_seconds() - session_started >= session_timeout_seconds):
+                print(f"bridge=dml-session-timeout elapsed_seconds="
+                      f"{awake_seconds() - session_started:.0f}", flush=True)
+                return 124 if stop_tree() else 127
             if awake_seconds() - last_output >= stall_seconds:
                 print(f"bridge=stall-timeout idle_seconds={awake_seconds() - last_output:.0f}",
                       flush=True)
@@ -752,17 +781,27 @@ def main() -> int:
         mg = config.get("music_generation", {})
         if not isinstance(mg, dict):
             raise ValueError("music_generation config must be an object")
-        if args.device not in (None, "CPU"):
-            raise ValueError("Only the CPU MusicGen route has been validated")
+        device = resolve_musicgen_device(args.device or "CPU", mg, args.channels)
         enabled = (args.prevent_sleep_during_job == "on" if args.prevent_sleep_during_job
                    is not None else mg.get("prevent_sleep_during_job", True))
         hours = mg.get("max_job_duration_hours", 12)
         if (not isinstance(enabled, bool) or isinstance(hours, bool)
                 or not isinstance(hours, (int, float)) or not 0 < hours <= 168):
             raise ValueError("Invalid music generation sleep or duration settings")
+        if device == "DML":
+            hours = min(hours, 36)
         model_root = Path(mg.get("model_root", ""))
         if not (model_root / "t5.xml").is_file():
             raise FileNotFoundError("MusicGen model root is missing t5.xml")
+        gpu = mg.get("gpu", {})
+        if device == "DML":
+            if (not isinstance(gpu, dict) or mg.get("gpu_stereo_available") is not True
+                    or args.channels != 2):
+                raise ValueError("AMD GPU MusicGen requires an installed stereo DirectML decoder")
+            if not _is_wsl() and os.name != "nt":
+                raise ValueError("AMD GPU MusicGen requires Windows or the configured WSL handoff")
+        if device == "OPENVINO_GPU" and mg.get("openvino_gpu_available") is not True:
+            raise ValueError("Intel OpenVINO GPU was not detected during installation")
         from argparse import Namespace
         from effects.music_generation.musicgen_mono_worker import generate
         settings = Namespace(model_root=model_root,
@@ -774,10 +813,44 @@ def main() -> int:
                              guidance=args.guidance if args.guidance is not None else 3.0,
                              seed=args.seed if args.seed is not None else 1,
                              threads=args.threads or 2, channels=args.channels,
-                             decode_only=None)
+                             decode_only=None,
+                             decoder_backend=("directml" if device == "DML" else
+                                              "openvino-gpu" if device == "OPENVINO_GPU"
+                                              else "openvino-cpu"),
+                             decoder_onnx=Path(gpu["decoder_onnx"]) if device == "DML"
+                             and os.name == "nt" else None,
+                             device_id=int(gpu.get("device_id", 0)) if device == "DML" else 0)
         outcome = {}
-        with hold_job_awake(args.output.parent.name, enabled, hours, outcome):
-            generate(settings)
+        with hold_job_awake(args.output.parent.name,
+                            enabled and not (device == "DML" and _is_wsl()),
+                            hours, outcome):
+            if device == "DML" and _is_wsl():
+                from effects.music_generation.musicgen_windows_handoff import run_windows_handoff
+                run_windows_handoff(args, gpu, hours)
+            elif device == "DML":
+                if not settings.decoder_onnx.is_file():
+                    raise FileNotFoundError("DirectML stereo decoder ONNX model is missing")
+                session_limit = mg.get("gpu_session_timeout_seconds", 600)
+                if (isinstance(session_limit, bool) or not isinstance(session_limit, (int, float))
+                        or not 60 <= session_limit <= 3600):
+                    raise ValueError("gpu_session_timeout_seconds must be 60..3600")
+                worker = Path(__file__).resolve().parent / "effects" / "music_generation" / "musicgen_mono_worker.py"
+                command = [sys.executable, str(worker), "--model-root", str(model_root),
+                           "--prompt", args.prompt, "--output", str(args.output),
+                           "--tokens", str(settings.tokens), "--seed", str(settings.seed),
+                           "--guidance", str(settings.guidance), "--top-k", str(settings.top_k),
+                           "--threads", str(settings.threads), "--channels", str(settings.channels),
+                           "--decoder-backend", "directml", "--decoder-onnx", str(settings.decoder_onnx),
+                           "--device-id", str(settings.device_id), "--max-hours", str(hours),
+                           "--no-prevent-system-sleep"]
+                if settings.tokenizer_package_dir:
+                    command.extend(["--tokenizer-package-dir", str(settings.tokenizer_package_dir)])
+                code = _run_monitored(command, timeout_seconds=hours * 3600,
+                                      session_timeout_seconds=session_limit)
+                outcome["code"] = code
+                return code
+            else:
+                generate(settings)
             outcome["code"] = 0
             return 0
     if args.command == "transcribe":

@@ -3,6 +3,11 @@ param(
     [string]$RuntimeDir = (Join-Path $env:LOCALAPPDATA 'OpenVINO-Bridge'),
     [string]$ModelRoot = '',
     [string]$Python = '',
+    [ValidateSet('Auto', 'Enable', 'Disable')]
+    [string]$Stereo = 'Auto',
+    [ValidateSet('Auto', 'Enable', 'Disable')]
+    [string]$AmdGpu = 'Auto',
+    [string]$GpuDecoderOnnx = '',
     [switch]$CheckOnly
 )
 
@@ -44,6 +49,17 @@ foreach ($file in @('stereo\enc_to_dec_proj.xml', 'stereo\embed_tokens.xml',
                    'stereo\sinusoidal_positional_embedding_weights_2048_1024.raw')) {
     if (-not (Test-Path -LiteralPath (Join-Path $ModelRoot $file) -PathType Leaf)) { $stereoReady = $false }
 }
+if ($Stereo -eq 'Enable' -and -not $stereoReady) {
+    throw 'Stereo was selected, but the native stereo MusicGen model assets are incomplete.'
+}
+$stereoEnabled = $stereoReady -and $Stereo -ne 'Disable'
+$gpuModelReady = [bool]$GpuDecoderOnnx -and
+    (Test-Path -LiteralPath $GpuDecoderOnnx -PathType Leaf) -and
+    (Test-Path -LiteralPath ($GpuDecoderOnnx + '.data') -PathType Leaf)
+if ($AmdGpu -eq 'Enable' -and (-not $stereoEnabled -or -not $gpuModelReady)) {
+    throw 'AMD GPU requires enabled stereo and a validated INT8 ONNX decoder with external data.'
+}
+$gpuEnabled = $stereoEnabled -and $gpuModelReady -and $AmdGpu -ne 'Disable'
 $canBuild = [bool](Get-Command cl.exe -ErrorAction SilentlyContinue)
 $headerReady = $false
 foreach ($dir in ($env:INCLUDE -split ';')) {
@@ -58,6 +74,8 @@ Write-Host "MusicGen models: $ModelRoot"
 Write-Host "Python: $Python"
 Write-Host "Models ready: $modelReady"
 Write-Host "Native stereo models ready: $stereoReady"
+Write-Host "Stereo option: $Stereo; enabled in MusicGen: $stereoEnabled"
+Write-Host "AMD GPU option: $AmdGpu; decoder ready: $gpuModelReady; enabled: $gpuEnabled"
 Write-Host "MSVC, Windows SDK, and x64 target ready: $($canBuild -and $headerReady -and $archReady)"
 if ($CheckOnly) { return }
 if (Get-Process -Name Audacity4 -ErrorAction SilentlyContinue) {
@@ -75,10 +93,21 @@ if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) {
 }
 & $Python -m pip install 'openvino==2026.4.1' 'openvino-tokenizers==2026.4.1.0' 'numpy>=1.26,<3'
 if ($LASTEXITCODE -ne 0) { throw 'Could not install the version-matched MusicGen runtime.' }
+if ($gpuEnabled) {
+    & $Python -m pip install 'onnxruntime-directml==1.24.4'
+    if ($LASTEXITCODE -ne 0) { throw 'Could not install the DirectML MusicGen runtime.' }
+    & $Python -c 'import onnxruntime as ort; assert "DmlExecutionProvider" in ort.get_available_providers()'
+    if ($LASTEXITCODE -ne 0) { throw 'DirectML provider is unavailable in MusicGen Python.' }
+}
 $ovVersion = & $Python -c 'import openvino as ov, openvino_tokenizers; print(ov.__version__)'
 if ($LASTEXITCODE -ne 0 -or $ovVersion -notlike '2026.4.1*') {
     throw 'MusicGen requires OpenVINO 2026.4.1 and its matching tokenizer extension.'
 }
+$openvinoGpuAvailable = & $Python (Join-Path $PSScriptRoot 'probe_musicgen_openvino_gpu.py')
+if ($LASTEXITCODE -ne 0 -or $openvinoGpuAvailable -notin @('true', 'false')) {
+    throw 'Could not inspect available OpenVINO GPU devices.'
+}
+Write-Host "Intel OpenVINO GPU available: $openvinoGpuAvailable"
 
 $extensionPath = [System.IO.Path]::GetFullPath($ExtensionRoot)
 $withinExtensions = $extensionPath.TrimEnd('\') + '\'
@@ -102,13 +131,20 @@ try {
         Copy-Item -LiteralPath (Join-Path $project $name) -Destination $stage
     }
     Copy-Item -LiteralPath (Join-Path $project 'effects\music_generation\musicgen_mono_worker.py') -Destination (Join-Path $stage 'effects\music_generation')
+    foreach ($name in @('musicgen_dml_decoder.py', 'musicgen_windows_handoff.py',
+                       'musicgen_seams.py')) {
+        Copy-Item -LiteralPath (Join-Path $project "effects\music_generation\$name") -Destination (Join-Path $stage 'effects\music_generation')
+    }
     foreach ($name in @('audio_sr_float_wav.py', 'audio_sr_eta_history.py')) {
         Copy-Item -LiteralPath (Join-Path $project "effects\audio_sr\$name") -Destination (Join-Path $stage 'effects\audio_sr')
     }
     $config = @{ music_generation = @{
         python = [System.IO.Path]::GetFullPath($Python)
         model_root = [System.IO.Path]::GetFullPath($ModelRoot)
-        stereo_available = $stereoReady
+        stereo_available = [bool]$stereoEnabled
+        gpu_stereo_available = [bool]$gpuEnabled
+        openvino_gpu_available = ($openvinoGpuAvailable -eq 'true')
+        gpu = @{ decoder_onnx = $(if ($gpuEnabled) { [System.IO.Path]::GetFullPath($GpuDecoderOnnx) } else { '' }); device_id = 0 }
         job_root = [System.IO.Path]::GetFullPath($jobRoot)
         prevent_sleep_during_job = $true
         max_job_duration_hours = 36

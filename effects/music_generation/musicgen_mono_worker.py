@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import math
+import os
 import struct
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -26,6 +29,43 @@ def stage(name: str) -> None:
     print(f"stage={name} time={time.strftime('%Y-%m-%dT%H:%M:%S')}", flush=True)
 
 
+class StartupStep:
+    """Report bounded startup progress while model compilation blocks."""
+
+    def __init__(self, name: str, start: float, end: float, interval: float = 15.0):
+        if not 0.02 <= start < end <= 0.10:
+            raise ValueError("Invalid MusicGen startup progress range")
+        self.name, self.start, self.end, self.interval = name, start, end, interval
+        self.stop = threading.Event()
+
+    def _report(self, progress: float) -> None:
+        elapsed = int(time.monotonic() - self.started)
+        # ONNX Runtime diagnostic capture redirects stdout in the main thread.
+        # __stdout__ still writes to the native bridge's process log.
+        print(f"bridge_progress={progress:.4f} stage=musicgen-startup-{self.name} "
+              f"elapsed_seconds={elapsed}", file=sys.__stdout__, flush=True)
+
+    def _heartbeat(self) -> None:
+        while not self.stop.wait(self.interval):
+            elapsed = time.monotonic() - self.started
+            fraction = 1.0 - math.exp(-elapsed / 600.0)
+            self._report(min(self.end - 0.0001,
+                             self.start + (self.end - self.start) * fraction))
+
+    def __enter__(self):
+        self.started = time.monotonic()
+        self._report(self.start)
+        self.thread = threading.Thread(target=self._heartbeat, daemon=True)
+        self.thread.start()
+        return self
+
+    def __exit__(self, exception_type, exception, traceback):
+        self.stop.set()
+        self.thread.join()
+        if exception_type is None:
+            self._report(self.end)
+
+
 def read_segment(path: Path, channels: int = 1) -> np.ndarray:
     raw = path.read_bytes()
     if (len(raw) < 44 or raw[:4] != b"RIFF" or raw[8:12] != b"WAVE"
@@ -42,11 +82,11 @@ def read_segment(path: Path, channels: int = 1) -> np.ndarray:
 
 
 def compile_ir(core: ov.Core, xml: Path, *, weights: Path | None = None,
-               reshape: dict | None = None) -> ov.CompiledModel:
+               reshape: dict | None = None, device: str = "CPU") -> ov.CompiledModel:
     model = core.read_model(str(xml), str(weights)) if weights else core.read_model(str(xml))
     if reshape:
         model.reshape(reshape)
-    return core.compile_model(model, "CPU")
+    return core.compile_model(model, device)
 
 
 def token_input(ids: np.ndarray, pattern: np.ndarray, past_length: int) -> np.ndarray:
@@ -57,10 +97,13 @@ def token_input(ids: np.ndarray, pattern: np.ndarray, past_length: int) -> np.nd
 
 
 def delay_pattern(max_length: int, codebooks: int = MONO_CODEBOOKS) -> np.ndarray:
+    if codebooks not in (MONO_CODEBOOKS, 2 * MONO_CODEBOOKS):
+        raise ValueError("MusicGen requires four mono or eight interleaved stereo codebooks")
     pattern = np.full((codebooks, max_length), -1, np.int64)
     for codebook in range(codebooks):
-        pattern[codebook, :codebook + 1] = PAD
-        pattern[codebook, max_length - codebooks + codebook + 1:] = PAD
+        delay = codebook if codebooks == MONO_CODEBOOKS else codebook // 2
+        pattern[codebook, :delay + 1] = PAD
+        pattern[codebook, max_length - MONO_CODEBOOKS + delay + 1:] = PAD
     return pattern
 
 
@@ -97,6 +140,20 @@ def generate(args: argparse.Namespace) -> None:
         raise ValueError("top-k must be in 1..2048")
     if not 1.0 < args.guidance <= 10.0:
         raise ValueError("guidance must be in (1, 10]")
+    decoder_backend = getattr(args, "decoder_backend", "openvino-cpu")
+    if decoder_backend == "directml":
+        # Create the GPU session before the CPU text encoder occupies memory.
+        from effects.music_generation.musicgen_dml_decoder import DirectMLDecoder
+        stage("compile-decoder")
+        with StartupStep("decoder-session", 0.02, 0.05):
+            request = DirectMLDecoder(args.decoder_onnx, args.device_id)
+        tokenize_range = (0.05, 0.06)
+        text_range = (0.06, 0.075)
+        project_range = (0.075, 0.085)
+    else:
+        tokenize_range = (0.02, 0.03)
+        text_range = (0.03, 0.055)
+        project_range = (0.055, 0.065)
     if args.tokenizer_package_dir:
         sys.path.insert(0, str(args.tokenizer_package_dir))
     import openvino_tokenizers  # noqa: F401 - registers the tokenizer opset
@@ -106,58 +163,69 @@ def generate(args: argparse.Namespace) -> None:
     core = ov.Core()
     core.set_property("CPU", {"INFERENCE_NUM_THREADS": args.threads})
     stage("tokenize")
-    tokenizer = compile_ir(core, root / "musicgen-small-tokenizer.xml")
-    tok = tokenizer([ov.Tensor([args.prompt])])
-    input_ids = np.asarray(tok[tokenizer.output("input_ids")], dtype=np.int64)
-    if input_ids.shape[1] > 64:
-        raise ValueError("Prompt exceeds 64 tokenizer tokens")
+    with StartupStep("tokenize", *tokenize_range):
+        tokenizer = compile_ir(core, root / "musicgen-small-tokenizer.xml")
+        tok = tokenizer([ov.Tensor([args.prompt])])
+        input_ids = np.asarray(tok[tokenizer.output("input_ids")], dtype=np.int64)
+        if input_ids.shape[1] > 64:
+            raise ValueError("Prompt exceeds 64 tokenizer tokens")
     stage(f"text-encode tokens={input_ids.shape[1]}")
-    t5 = compile_ir(core, root / "t5.xml")
-    hidden = np.array(t5([input_ids])[t5.output(0)], dtype=np.float32)
-    hidden = np.concatenate([hidden, np.zeros_like(hidden)], axis=0)
-    projection = compile_ir(core, variant_root / "enc_to_dec_proj.xml",
-                            reshape={"onnx::MatMul_0": [2, input_ids.shape[1], 768]})
-    projected = np.array(projection([hidden])[projection.output(0)], dtype=np.float32)
-    encoder = np.zeros((2, CONTEXT, 1024), np.float32)
-    encoder[:, :projected.shape[1]] = projected
+    with StartupStep("text-encode", *text_range):
+        t5 = compile_ir(core, root / "t5.xml")
+        hidden = np.array(t5([input_ids])[t5.output(0)], dtype=np.float32)
+        hidden = np.concatenate([hidden, np.zeros_like(hidden)], axis=0)
+    with StartupStep("project-prompt", *project_range):
+        projection = compile_ir(core, variant_root / "enc_to_dec_proj.xml",
+                                reshape={"onnx::MatMul_0": [2, input_ids.shape[1], 768]})
+        projected = np.array(projection([hidden])[projection.output(0)], dtype=np.float32)
+        encoder = np.zeros((2, CONTEXT, 1024), np.float32)
+        encoder[:, :projected.shape[1]] = projected
     del tokenizer, t5, projection, hidden, projected
 
-    stage("compile-decoder")
-    decoder_shapes = {
-        "input_hidden_states": [2, 1, 1024],
-        "encoder_attention_mask": [2, 1, 1, CONTEXT],
-        "custom_attention_mask": [1, CACHE_TOKENS + 1],
-    }
-    for layer in range(LAYERS):
-        for i in range(4):
-            decoder_shapes[f"past_key_value_{layer}_{i}"] = [
-                2, 16, CACHE_TOKENS if i < 2 else CONTEXT, 64]
-    decoder = compile_ir(core, variant_root / "musicgen_decoder_static.xml",
-                         weights=variant_root / "musicgen_decoder_combined_weights.bin",
-                         reshape=decoder_shapes)
-    request = decoder.create_infer_request()
-    embedding = compile_ir(core, variant_root / "embed_tokens.xml")
-    lm = compile_ir(core, variant_root / "lm_heads.xml",
-                    reshape={"onnx::MatMul_0": [2, 1, 1024]})
-    cross = compile_ir(core, variant_root / "initial_cross_attn_kv_producer.xml",
-                       reshape={"onnx::MatMul_0": [2, CONTEXT, 1024]})
-    cross_values = cross([encoder])
-    cross_cache = {(layer, i): np.array(cross_values[cross.output(f"new_key_value_{layer}_{i}")], copy=True)
-                   for layer in range(LAYERS) for i in range(2)}
+    if decoder_backend != "directml":
+        stage("compile-decoder")
+        decoder_shapes = {
+            "input_hidden_states": [2, 1, 1024],
+            "encoder_attention_mask": [2, 1, 1, CONTEXT],
+            "custom_attention_mask": [1, CACHE_TOKENS + 1],
+        }
+        for layer in range(LAYERS):
+            for i in range(4):
+                decoder_shapes[f"past_key_value_{layer}_{i}"] = [
+                    2, 16, CACHE_TOKENS if i < 2 else CONTEXT, 64]
+        suffix = "_int8" if getattr(args, "decoder_quantization", "fp32") == "int8" else ""
+        with StartupStep("decoder-session", 0.065, 0.085):
+            decoder = compile_ir(core, variant_root / f"musicgen_decoder_static{suffix}.xml",
+                                 weights=variant_root / f"musicgen_decoder_combined_weights{suffix}.bin",
+                                 reshape=decoder_shapes,
+                                 device="GPU" if decoder_backend == "openvino-gpu" else "CPU")
+            request = decoder.create_infer_request()
+    with StartupStep("decoder-support", 0.085, 0.095 if args.tokens > 1000 else 0.10):
+        embedding = compile_ir(core, variant_root / "embed_tokens.xml")
+        lm = compile_ir(core, variant_root / "lm_heads.xml",
+                        reshape={"onnx::MatMul_0": [2, 1, 1024]})
+        cross = compile_ir(core, variant_root / "initial_cross_attn_kv_producer.xml",
+                           reshape={"onnx::MatMul_0": [2, CONTEXT, 1024]})
+        cross_values = cross([encoder])
+        cross_cache = {(layer, i): np.array(cross_values[cross.output(f"new_key_value_{layer}_{i}")], copy=True)
+                       for layer in range(LAYERS) for i in range(2)}
     del cross, cross_values, encoder
 
     continuation = args.tokens > 1000
     if continuation:
         stage("compile-continuation")
-        context_embedding = compile_ir(core, variant_root / "embed_tokens.xml",
-                                       reshape={"input_tensor": [2, codebooks, 251]})
-        context_model = compile_ir(core, variant_root / "musicgen_decoder_static0_5s.xml",
-                                   weights=variant_root / "musicgen_decoder_combined_weights.bin")
-        context_request = context_model.create_infer_request()
-        context_encoder = compile_ir(core, root / "encodec_encoder_5s.xml",
-                                     weights=root / "encodec_encoder_combined_weights.bin")
-        context_mask = np.fromfile(root / "attention_mask_from_prepare_4d_causal_5s.raw",
-                                   dtype=np.float32).reshape(2, 1, 251, 251)
+        with StartupStep("continuation-context", 0.095, 0.10):
+            context_embedding = compile_ir(core, variant_root / "embed_tokens.xml",
+                                           reshape={"input_tensor": [2, codebooks, 251]})
+            context_model = compile_ir(core, variant_root / "musicgen_decoder_static0_5s.xml",
+                                       weights=variant_root / "musicgen_decoder_combined_weights.bin")
+            context_request = context_model.create_infer_request()
+            context_encoder = None
+            if getattr(args, "resume_first_segment", None):
+                context_encoder = compile_ir(core, root / "encodec_encoder_5s.xml",
+                                             weights=root / "encodec_encoder_combined_weights.bin")
+            context_mask = np.fromfile(root / "attention_mask_from_prepare_4d_causal_5s.raw",
+                                       dtype=np.float32).reshape(2, 1, 251, 251)
 
     mask = request.get_tensor("encoder_attention_mask").data
     mask.fill(-np.inf)
@@ -176,29 +244,40 @@ def generate(args: argparse.Namespace) -> None:
     remaining = args.tokens - completed
     decode_cache = {}
     segment_number = len(segments)
+    last_audio_ids = None
     if segments:
         stage("resume-first-segment")
     while remaining:
         context_tokens = 250 if segment_number else 0
         new_tokens = min(1000 - context_tokens, remaining)
-        max_length = context_tokens + new_tokens + codebooks
+        max_length = context_tokens + new_tokens + MONO_CODEBOOKS
         pattern = delay_pattern(max_length, codebooks)
         if context_tokens:
-            joined = np.concatenate(segments, axis=1) if channels == 2 else np.concatenate(segments)
-            context_wav = joined[:, -160000:] if channels == 2 else joined[-160000:]
-            if context_wav.size != channels * 160000:
-                raise RuntimeError("MusicGen continuation requires five seconds of prior audio")
-            encoded = []
-            for channel in range(channels):
-                wave = context_wav if channels == 1 else context_wav[channel]
-                values = np.asarray(context_encoder([wave.reshape(1, 1, -1)])[
-                    context_encoder.output(0)], dtype=np.int64)
-                if values.shape != (1, 1, MONO_CODEBOOKS, context_tokens):
-                    raise RuntimeError(f"Unexpected continuation code shape: {values.shape}")
-                encoded.append(values[0, 0])
-            interleaved = np.stack(encoded, axis=1).reshape(codebooks, context_tokens)
+            if last_audio_ids is not None:
+                from effects.music_generation.musicgen_seams import generated_context_codes
+                interleaved = generated_context_codes(last_audio_ids, context_tokens,
+                                                      codebooks)
+                print("stage=context-codebooks-reused", flush=True)
+            else:
+                if context_encoder is None:
+                    raise RuntimeError("Missing MusicGen context encoder for WAV resume")
+                joined = np.concatenate(segments, axis=1) if channels == 2 else np.concatenate(segments)
+                context_wav = joined[:, -160000:] if channels == 2 else joined[-160000:]
+                if context_wav.size != channels * 160000:
+                    raise RuntimeError("MusicGen continuation requires five seconds of prior audio")
+                encoded = []
+                for channel in range(channels):
+                    wave = context_wav if channels == 1 else context_wav[channel]
+                    values = np.asarray(context_encoder([wave.reshape(1, 1, -1)])[
+                        context_encoder.output(0)], dtype=np.int64)
+                    if values.shape != (1, 1, MONO_CODEBOOKS, context_tokens):
+                        raise RuntimeError(f"Unexpected continuation code shape: {values.shape}")
+                    encoded.append(values[0, 0])
+                interleaved = np.stack(encoded, axis=1).reshape(codebooks, context_tokens)
+                print("stage=context-wave-reencoded", flush=True)
             for codebook in range(codebooks):
-                pattern[codebook, codebook + 1:codebook + 1 + context_tokens] = interleaved[codebook]
+                delay = codebook if channels == 1 else codebook // 2
+                pattern[codebook, delay + 1:delay + 1 + context_tokens] = interleaved[codebook]
             ids = pattern[:, :context_tokens + 1].copy()
         else:
             ids = np.full((codebooks, 1), PAD, np.int64)
@@ -263,8 +342,13 @@ def generate(args: argparse.Namespace) -> None:
         np.savez_compressed(codes_path, audio_ids=audio_ids)
         print(f"stage=codes-saved path={codes_path}", flush=True)
         decoded = decode_audio(core, root, audio_ids, segment_path, decode_cache, channels=channels)
+        if context_tokens:
+            from effects.music_generation.musicgen_seams import blend_context_tail
+            segments[-1] = blend_context_tail(segments[-1], decoded,
+                                              context_tokens * 640)
         segments.append(decoded[:, context_tokens * 640:] if channels == 2 else
                         decoded[context_tokens * 640:])
+        last_audio_ids = audio_ids
         completed += new_tokens
         remaining -= new_tokens
         segment_number += 1
@@ -323,7 +407,49 @@ def main() -> None:
     parser.add_argument("--top-k", type=int, default=250)
     parser.add_argument("--threads", type=int, default=2)
     parser.add_argument("--channels", type=int, choices=(1, 2), default=1)
-    generate(parser.parse_args())
+    parser.add_argument("--decoder-backend", choices=("openvino-cpu", "openvino-gpu", "directml"),
+                        default="openvino-cpu", help="Experimental decoder stage placement")
+    parser.add_argument("--decoder-onnx", type=Path,
+                        help="Validated fixed-token ONNX decoder for DirectML trials")
+    parser.add_argument("--decoder-quantization", choices=("fp32", "int8"), default="fp32",
+                        help="CPU decoder variant for a controlled INT8/DirectML comparison")
+    parser.add_argument("--device-id", type=int, default=0)
+    parser.add_argument("--prevent-system-sleep", action=argparse.BooleanOptionalAction,
+                        default=True, help="Hold a Windows system power request for DirectML")
+    parser.add_argument("--max-hours", type=float, default=12)
+    parser.add_argument("--owner-stdin", action="store_true",
+                        help="Exit if the WSL job owner closes its stdin pipe")
+    args = parser.parse_args()
+    if args.decoder_backend == "directml" and not args.decoder_onnx:
+        parser.error("--decoder-onnx is required for the DirectML decoder")
+    if not 0 < args.max_hours <= 36:
+        parser.error("--max-hours must be in (0, 36]")
+    if args.decoder_backend == "directml":
+        from job_sleep_guard import hold_job_awake
+        if args.owner_stdin:
+            def watch_owner() -> None:
+                # A daemon thread blocked in Python's buffered stdin can crash
+                # interpreter shutdown after an otherwise successful job.
+                if not os.read(sys.stdin.fileno(), 1):
+                    print("stage=musicgen-directml-owner-lost", file=sys.stderr, flush=True)
+                    os._exit(130)
+            threading.Thread(target=watch_owner, daemon=True).start()
+        def expire() -> None:
+            print("stage=musicgen-directml-timeout deadline_hours="
+                  f"{args.max_hours}", file=sys.stderr, flush=True)
+            # Process exit also clears the thread-owned Windows power request.
+            os._exit(124)
+        timer = threading.Timer(args.max_hours * 3600, expire)
+        timer.daemon = True
+        timer.start()
+        try:
+            with hold_job_awake(args.output.parent.name, args.prevent_system_sleep,
+                                args.max_hours):
+                generate(args)
+        finally:
+            timer.cancel()
+    else:
+        generate(args)
 
 
 if __name__ == "__main__":

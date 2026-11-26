@@ -378,7 +378,9 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
     if (music && (n != 18 || resume || steps != 1))
         return error(result, "Invalid music separation run settings", EXT_STATUS_INVALID_ARGUMENT);
     if (musicgen && ((n != 21 && n != 22) || resume || steps != 1 ||
-                     std::string(a[17].as_string) != "CPU" ||
+                     (std::string(a[17].as_string) != "CPU" &&
+                      std::string(a[17].as_string) != "GPU" &&
+                      std::string(a[17].as_string) != "DML") ||
                      !stringArg(a, n, 18) || !numberArg(a, n, 19) || !numberArg(a, n, 20) ||
                      std::strlen(a[18].as_string) == 0 || std::strlen(a[18].as_string) > 512 ||
                      a[19].as_number < 50 || a[19].as_number > 15000 ||
@@ -387,7 +389,9 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
                      a[20].as_number < 1 || a[20].as_number > 2048 ||
                      std::floor(a[20].as_number) != a[20].as_number ||
                      (n == 22 && (!numberArg(a, n, 21) ||
-                                  (a[21].as_number != 1 && a[21].as_number != 2)))))
+                                  (a[21].as_number != 1 && a[21].as_number != 2))) ||
+                     (std::string(a[17].as_string) == "DML" &&
+                      (n != 22 || a[21].as_number != 2))))
         return error(result, "Invalid music generation run settings", EXT_STATUS_INVALID_ARGUMENT);
     if (noise && std::string(a[17].as_string) == "DML")
         return error(result, "Invalid noise suppression device", EXT_STATUS_INVALID_ARGUMENT);
@@ -429,7 +433,10 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
     SECURITY_ATTRIBUTES attributes{};
     attributes.nLength = sizeof(attributes);
     attributes.bInheritHandle = TRUE;
-    HANDLE logFile = CreateFileW(log.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+    // A cancelled worker may briefly retain the inherited log handle. Allow
+    // its temporary job directory to be cleaned up while Windows reaps it.
+    HANDLE logFile = CreateFileW(log.c_str(), GENERIC_WRITE,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                                  &attributes, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (logFile == INVALID_HANDLE_VALUE) return error(result, "Could not create AudioSR progress log");
     HANDLE inputFile = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,

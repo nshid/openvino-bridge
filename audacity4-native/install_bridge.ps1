@@ -4,6 +4,11 @@ param(
     [string]$ExtensionRoot = (Join-Path $env:LOCALAPPDATA 'Audacity\Audacity4\extensions'),
     [string]$RuntimeDir = (Join-Path $env:LOCALAPPDATA 'OpenVINO-Bridge'),
     [string]$MusicGenModelRoot = '',
+    [ValidateSet('Auto', 'Enable', 'Disable')]
+    [string]$MusicGenStereo = 'Auto',
+    [ValidateSet('Auto', 'Enable', 'Disable')]
+    [string]$MusicGenAmdGpu = 'Auto',
+    [string]$MusicGenGpuDecoderOnnx = '',
     [string]$MusicCpuModel = '',
     [string]$MusicDmlModel = '',
     [string]$WhisperModelRoot = '',
@@ -52,8 +57,10 @@ foreach ($effect in $selected) {
             $installer = Join-Path $PSScriptRoot 'install_windows_transcription.ps1'
         }
         'MusicGeneration' {
-            $arguments = @{ ExtensionRoot = $ExtensionRoot; RuntimeDir = $RuntimeDir }
+            $arguments = @{ ExtensionRoot = $ExtensionRoot; RuntimeDir = $RuntimeDir;
+                            Stereo = $MusicGenStereo; AmdGpu = $MusicGenAmdGpu }
             if ($MusicGenModelRoot) { $arguments.ModelRoot = $MusicGenModelRoot }
+            if ($MusicGenGpuDecoderOnnx) { $arguments.GpuDecoderOnnx = $MusicGenGpuDecoderOnnx }
             $installer = Join-Path $PSScriptRoot 'install_windows_music_generation.ps1'
         }
     }

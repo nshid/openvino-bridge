@@ -16,6 +16,9 @@ FILES = (
     "effects/audio_sr/audio_sr_float_wav.py",
     "effects/audio_sr/audio_sr_eta_history.py",
     "effects/music_generation/musicgen_mono_worker.py",
+    "effects/music_generation/musicgen_dml_decoder.py",
+    "effects/music_generation/musicgen_seams.py",
+    "effects/music_generation/musicgen_windows_handoff.py",
 )
 
 
@@ -29,7 +32,11 @@ def main() -> None:
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(ROOT / name, destination)
         check = subprocess.run(
-            [sys.executable, "-c", "import ov_bridge; print('musicgen bundle imports: OK')"],
+            [sys.executable, "-c", "import ov_bridge; "
+             "from effects.music_generation.musicgen_dml_decoder import DirectMLDecoder; "
+             "from effects.music_generation.musicgen_windows_handoff import run_windows_handoff; "
+             "from effects.music_generation.musicgen_seams import blend_context_tail; "
+             "print('musicgen bundle imports: OK')"],
             cwd=bundle, capture_output=True, text=True, check=True,
         )
         assert "musicgen bundle imports: OK" in check.stdout

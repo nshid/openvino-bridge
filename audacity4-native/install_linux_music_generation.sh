@@ -6,9 +6,11 @@ usage() {
     cat <<'EOF'
 Usage: bash audacity4-native/install_linux_music_generation.sh [--model-root /path/to/musicgen]
        [--runtime-dir /writable/path] [--extension-dir /path/to/Audacity4/extensions/openvino-bridge-music-generation]
+       [--stereo auto|enable|disable] [--amd-gpu auto|enable|disable]
        [--check-only]
 
-Installs a separate Audacity 4 MusicGen extension for bounded CPU jobs.
+Installs a separate Audacity 4 MusicGen extension. AMD GPU uses an installed
+Windows DirectML worker through WSL; native Linux keeps the CPU route.
 Close Audacity before installation. Existing extension files are backed up.
 EOF
 }
@@ -17,14 +19,18 @@ model_root=''
 runtime_dir=''
 extension_dir=''
 check_only=0
+stereo=auto
+amd_gpu=auto
 while (($#)); do
     case "$1" in
-        --model-root|--runtime-dir|--extension-dir)
+        --model-root|--runtime-dir|--extension-dir|--stereo|--amd-gpu)
             (($# >= 2)) || { usage >&2; exit 2; }
             case "$1" in
                 --model-root) model_root="$2" ;;
                 --runtime-dir) runtime_dir="$2" ;;
                 --extension-dir) extension_dir="$2" ;;
+                --stereo) stereo="$2" ;;
+                --amd-gpu) amd_gpu="$2" ;;
             esac
             shift 2 ;;
         --check-only) check_only=1; shift ;;
@@ -32,6 +38,8 @@ while (($#)); do
         *) usage >&2; exit 2 ;;
     esac
 done
+case "$stereo" in auto|enable|disable) ;; *) usage >&2; exit 2 ;; esac
+case "$amd_gpu" in auto|enable|disable) ;; *) usage >&2; exit 2 ;; esac
 
 [[ "$(uname -s)" == Linux && "$(uname -m)" == x86_64 ]] || {
     echo 'Linux x86_64 is required.' >&2; exit 2;
@@ -72,6 +80,24 @@ for file in stereo/enc_to_dec_proj.xml stereo/embed_tokens.xml stereo/lm_heads.x
             stereo/sinusoidal_positional_embedding_weights_2048_1024.raw; do
     [[ -f "$model_root/$file" ]] || stereo_ready=0
 done
+if [[ "$stereo" == enable && "$stereo_ready" != 1 ]]; then
+    echo 'Stereo was selected, but the native stereo MusicGen model assets are incomplete.' >&2
+    exit 2
+fi
+stereo_enabled="$stereo_ready"
+[[ "$stereo" != disable ]] || stereo_enabled=0
+gpu_json='{}'
+if [[ "$amd_gpu" != disable && "$stereo_enabled" == 1 ]]; then
+    if [[ -n "${WSL_DISTRO_NAME:-}" || "$(cat /proc/sys/kernel/osrelease)" == *[Mm]icrosoft* ]]; then
+        if ! gpu_json="$(python3 "$source_dir/probe_wsl_musicgen_dml.py")"; then
+            gpu_json='{}'
+        fi
+    fi
+fi
+if [[ "$amd_gpu" == enable && "$gpu_json" == '{}' ]]; then
+    echo 'AMD GPU requested, but the Windows stereo DirectML route is unavailable.' >&2
+    exit 2
+fi
 if [[ "$runtime_dir" == "$extension_parent" || "$runtime_dir" == "$extension_parent"/* ||
       "$extension_dir" == "$runtime_dir" || "$extension_dir" == "$runtime_dir"/* ]]; then
     echo 'Keep the runtime outside Audacity extensions.' >&2; exit 2
@@ -81,6 +107,8 @@ echo "MusicGen models: $model_root"
 echo "Extension: $extension_dir"
 echo "Python: $python"
 echo "Native stereo models ready: $stereo_ready"
+echo "Stereo option: $stereo; enabled in MusicGen: $stereo_enabled"
+echo "AMD GPU option: $amd_gpu; enabled in MusicGen: $([[ "$gpu_json" == '{}' ]] && echo 0 || echo 1)"
 if ((check_only)); then exit 0; fi
 if pgrep -u "$(id -u)" -f '[a]udacity4portable' >/dev/null 2>&1; then
     echo 'Close Audacity 4 before installing MusicGen.' >&2; exit 2
@@ -91,6 +119,8 @@ if [[ ! -x "$python" ]]; then
 fi
 "$python" -m pip install 'openvino==2026.4.1' 'openvino-tokenizers==2026.4.1.0' 'numpy>=1.26,<3'
 "$python" -c 'import openvino as ov, openvino_tokenizers; assert ov.__version__.startswith("2026.4.1")'
+openvino_gpu_available="$("$python" "$source_dir/probe_musicgen_openvino_gpu.py")"
+echo "Intel OpenVINO GPU available: $openvino_gpu_available"
 
 job_root="$runtime_dir/work/audacity4-jobs"
 backup_root="$runtime_dir/extension-backups"
@@ -105,25 +135,36 @@ cp -- "$source_dir/effects/music_generation.js" "$stage/effects/"
 cp -- "$project/ov_bridge.py" "$project/awake_clock.py" \
     "$project/job_expiry.py" "$project/job_sleep_guard.py" "$stage/"
 cp -- "$project/effects/music_generation/musicgen_mono_worker.py" "$stage/effects/music_generation/"
+cp -- "$project/effects/music_generation/musicgen_dml_decoder.py" \
+    "$project/effects/music_generation/musicgen_windows_handoff.py" \
+    "$project/effects/music_generation/musicgen_seams.py" "$stage/effects/music_generation/"
 cp -- "$project/effects/audio_sr/audio_sr_float_wav.py" \
     "$project/effects/audio_sr/audio_sr_eta_history.py" "$stage/effects/audio_sr/"
-"$python" - "$stage/bridge_config.json" "$model_root" "$python" "$job_root" "$stereo_ready" <<'PY'
+"$python" - "$stage/bridge_config.json" "$model_root" "$python" "$job_root" "$stereo_enabled" "$gpu_json" "$openvino_gpu_available" <<'PY'
 import json
 import sys
 from pathlib import Path
-target, model, python, jobs, stereo_ready = sys.argv[1:]
+target, model, python, jobs, stereo_enabled, gpu_json, openvino_gpu_available = sys.argv[1:]
+gpu = json.loads(gpu_json)
 config = {"music_generation": {
     "python": python,
     "model_root": model,
     "job_root": jobs,
-    "stereo_available": stereo_ready == "1",
+    "stereo_available": stereo_enabled == "1",
+    "gpu_stereo_available": bool(gpu),
+    "openvino_gpu_available": openvino_gpu_available == "true",
+    "gpu": gpu,
     "prevent_sleep_during_job": True,
     "max_job_duration_hours": 36,
 }}
 Path(target).write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 PY
 "$python" "$project/tests/test_native.py" "$stage/platform/linux/x86_64/openvino_bridge_native.so"
-"$python" -m py_compile "$stage/ov_bridge.py" "$stage/effects/music_generation/musicgen_mono_worker.py"
+"$python" -m py_compile "$stage/ov_bridge.py" \
+    "$stage/effects/music_generation/musicgen_mono_worker.py" \
+    "$stage/effects/music_generation/musicgen_dml_decoder.py" \
+    "$stage/effects/music_generation/musicgen_windows_handoff.py" \
+    "$stage/effects/music_generation/musicgen_seams.py"
 
 backup=''
 if [[ -e "$extension_dir" ]]; then

@@ -74,13 +74,14 @@ These installer checks do not establish a completed 300-second generation.
 
 The Windows and Linux MusicGen dialogs accept **1–300 seconds** and both
 installers set a 36-hour maximum job duration. These are configured limits.
-The completed cross-platform evidence is Windows five- and six-second CPU
-standalone outputs, short Windows Audacity 4 GUI generation, and Ubuntu WSL 2
-one- and 21-second CPU outputs. The 21-second output crossed the first
-continuation boundary and its join was reported seamless in listening review.
-A 300-second job, a Linux GUI MusicGen job, and native Linux hardware remain
-untested. On a two-core CPU, the first 20-second WSL segment took about 78
-minutes; plan for a long unattended job if testing five minutes.
+Completed tests include a 300-second Windows CPU mono job, 60-second stereo
+AMD GPU jobs in the Windows and Ubuntu WSL 2 Audacity 4 GUIs, and shorter CPU
+and stereo continuation checks. The two 60-second GPU outputs were byte-identical
+and passed listening review. WSL launched a Windows DirectML worker; this is
+not a native Linux AMD GPU test. On the tested system the Windows GPU GUI job
+took about 81 minutes and the WSL-launched job about 247 minutes. The cause of
+that speed difference is not established. Native Linux GPU hardware and a
+300-second stereo GPU job remain untested. Allow ample time for long jobs.
 
 Restart Audacity after installing. The four audio effects are under
 **Effect → Extension → OpenVINO Bridge**; MusicGen is under

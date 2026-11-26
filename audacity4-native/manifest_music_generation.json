@@ -2,7 +2,7 @@
   "uri": "muse://extensions/openvino-bridge-music-generation",
   "type": "macros",
   "title": "OpenVINO Bridge Music Generation",
-  "description": "Generate up to five minutes of mono music from a text prompt.",
+  "description": "Generate up to five minutes of mono or stereo music from a text prompt.",
   "category": "audio",
   "version": "0.1.3",
   "apiversion": 2,
@@ -13,7 +13,7 @@
       {
         "id": "openvino-bridge-music-generation",
         "title": "OpenVINO Music Generation",
-        "description": "Generate up to five minutes of mono music on a new track.",
+        "description": "Generate up to five minutes of mono or stereo music on a new track.",
         "vendor": "OpenVINO Bridge",
         "group": "generate",
         "script": "effects/music_generation.js",

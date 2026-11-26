@@ -7,7 +7,9 @@ usage() {
 Usage: bash audacity4-native/install_bridge.sh [--effects all|audiosr,noise,music,transcription,musicgen]
        [--runtime-dir /writable/path] [--music-model /path/to/htdemucs_fwd.onnx]
        [--whisper-model-root /path/to/openvino-models]
-       [--musicgen-model-root /path/to/musicgen] [--check-only]
+       [--musicgen-model-root /path/to/musicgen]
+       [--musicgen-stereo auto|enable|disable]
+       [--musicgen-amd-gpu auto|enable|disable] [--check-only]
 
 Development bundle installer for an existing Audacity 4 AudioSR bridge.
 The all selection refreshes AudioSR and noise suppression, then installs music
@@ -21,10 +23,12 @@ runtime_dir="${XDG_DATA_HOME:-$HOME/.local/share}/openvino-bridge-runtime"
 music_model=''
 whisper_model_root=''
 musicgen_model_root=''
+musicgen_stereo=auto
+musicgen_amd_gpu=auto
 check_only=0
 while (($#)); do
     case "$1" in
-        --effects|--runtime-dir|--music-model|--whisper-model-root|--musicgen-model-root)
+        --effects|--runtime-dir|--music-model|--whisper-model-root|--musicgen-model-root|--musicgen-stereo|--musicgen-amd-gpu)
             (($# >= 2)) || { usage >&2; exit 2; }
             case "$1" in
                 --effects) effects="$2" ;;
@@ -32,6 +36,8 @@ while (($#)); do
                 --music-model) music_model="$2" ;;
                 --whisper-model-root) whisper_model_root="$2" ;;
                 --musicgen-model-root) musicgen_model_root="$2" ;;
+                --musicgen-stereo) musicgen_stereo="$2" ;;
+                --musicgen-amd-gpu) musicgen_amd_gpu="$2" ;;
             esac
             shift 2 ;;
         --check-only) check_only=1; shift ;;
@@ -39,6 +45,8 @@ while (($#)); do
         *) usage >&2; exit 2 ;;
     esac
 done
+case "$musicgen_stereo" in auto|enable|disable) ;; *) usage >&2; exit 2 ;; esac
+case "$musicgen_amd_gpu" in auto|enable|disable) ;; *) usage >&2; exit 2 ;; esac
 
 [[ "$(uname -s)" == Linux && "$(uname -m)" == x86_64 ]] || {
     echo 'Linux x86_64 is required.' >&2; exit 2;
@@ -70,7 +78,7 @@ music_args=(--runtime-dir "$runtime_dir")
 [[ -z "$music_model" ]] || music_args+=(--model "$music_model")
 transcription_args=(--runtime-dir "$runtime_dir")
 [[ -z "$whisper_model_root" ]] || transcription_args+=(--model-root "$whisper_model_root")
-musicgen_args=(--runtime-dir "$runtime_dir")
+musicgen_args=(--runtime-dir "$runtime_dir" --stereo "$musicgen_stereo" --amd-gpu "$musicgen_amd_gpu")
 [[ -z "$musicgen_model_root" ]] || musicgen_args+=(--model-root "$musicgen_model_root")
 
 echo "OpenVINO Bridge bundle: $effects"

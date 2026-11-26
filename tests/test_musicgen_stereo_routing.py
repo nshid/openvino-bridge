@@ -20,6 +20,17 @@ class FakeEncodec:
 
 
 def main():
+    mono_pattern = worker.delay_pattern(54, 4)
+    stereo_pattern = worker.delay_pattern(54, 8)
+    for codebook in range(4):
+        assert np.array_equal(stereo_pattern[2 * codebook], mono_pattern[codebook])
+        assert np.array_equal(stereo_pattern[2 * codebook + 1], mono_pattern[codebook])
+    assert np.all(np.sum(stereo_pattern == -1, axis=1) == 50)
+    # AudioCraft/Hugging Face stereo delay: 0,0,1,1,2,2,3,3.
+    valid_positions = [np.flatnonzero(row == -1) for row in stereo_pattern]
+    assert [(int(row[0]), int(row[-1])) for row in valid_positions] == [
+        (1, 50), (1, 50), (2, 51), (2, 51),
+        (3, 52), (3, 52), (4, 53), (4, 53)]
     original = worker.compile_ir
     worker.compile_ir = lambda *args, **kwargs: FakeEncodec()
     try:
