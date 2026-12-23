@@ -1,44 +1,38 @@
 # Public repository readiness
 
-The repository remains private. This page records what is ready and what must
-be verified before changing visibility or publishing a release.
+The first public candidate is source only. A Windows or Linux installer is a
+separate deliverable with separate validation.
 
-## Prepared
+## Source candidate
 
-- README navigation, effect support matrix, installation entry points, and
-  Audacity 4 menu screenshots are versioned.
-- Windows and Linux development bundle scripts, effect installers, and
-  recovery backups are in the source tree. Model weights and generated audio
-  are excluded from Git.
-- [Wiki Home source](Home.md) is ready to copy to the GitHub wiki after wiki
-  access becomes available. Versioned documentation remains the source of truth.
-- A repository text scan found no local user-home paths, computer name, or
-  machine-specific model drive paths in the files prepared for publication.
-  A targeted Git history diff scan found no matches for those local paths or
-  the computer name; matches for the account name were project and support
-  links.
-- Private `0.1.0-rc2` Windows and Linux archives passed MusicGen check-only
-  and actual reinstall after extraction, including native bridge checks.
+- The top-level `LICENSE` supplies GPL-3.0-only terms for the bridge source.
+  Adapted Audacity and Intel plugin code carries GPL-3.0-only notices.
+- Model weights, local bridge configuration, generated audio, compiled
+  binaries, and private job data are excluded from the source tree.
+- The current source and all reachable historical blobs were screened for
+  user home paths, machine names, common credential formats, and private-key
+  markers. No matches were found for those categories. Older commits did
+  contain developer drive paths in test code and notes; the history is being
+  rewritten before publication.
+- Windows 11 and Ubuntu under WSL 2 effect trials are described in
+  [source release notes](source_release_notes.md). These are configuration
+  specific tests and do not validate an installer on a fresh computer.
 
-## Before public visibility
+## Installer release gates
 
-- Choose and add a top-level license file. Several source files currently
-  declare `GPL-3.0-only`, but the repository has no `LICENSE` file. Confirm the
-  intended license and any obligations for adapted upstream code.
-- Review all bundled assets and model references for redistribution rights.
-  Keep downloaded weights outside Git unless their terms and hashes are
-  verified.
-- Review Git history, not only the current tree, for private data before
-  changing repository visibility.
-- Complete clean-machine installation and upgrade checks on Windows and
-  native Linux. The current Windows bundle requires an existing AudioSR
-  extension; this is a release installer gap.
-- Run MusicGen for 300 seconds if claiming five-minute generation as tested.
-  The current evidence confirms configuration and a 21-second continuation,
-  not a completed five-minute job.
+- The Windows setup passed isolated success, failure, and cancellation
+  simulations. A target Windows 11 installation must still complete selected
+  model downloads, short Audacity 4 jobs, upgrade, cancel, and uninstall.
+- The Linux DEB and RPM candidates need installation, upgrade, effect, and
+  removal checks on native distributions. WSL 2 does not cover native GPU
+  drivers or RPM package management.
+- Hardware options should be described as tested only after a matching
+  Audacity 4 run. Native Linux AMD GPU and Intel GPU paths remain to be
+  validated where indicated in the README.
 
-## After public visibility
+## Wiki and branch protection
 
-Create a GitHub wiki Home page using [the versioned source](Home.md). Link the
-wiki from the README once the page is available. Keep release claims aligned
-with the [validation matrix](../README.md#effects-and-device-support).
+The versioned [wiki Home source](Home.md) can become the first GitHub wiki
+page after the repository is public. Protect `main` after publication with a
+branch rule that blocks force pushes and deletion. Add required checks when
+the release workflows and their names are stable.

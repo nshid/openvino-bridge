@@ -19,8 +19,11 @@ testing. The project is not affiliated with Audacity, Intel, or AudioSR.
 - [Music generation development](#music-generation-development)
 - [Whisper transcription](#whisper-transcription)
 - [Validation and limitations](#validation-and-limitations)
+- [Release readiness](#release-readiness)
+- [Source release candidate](#source-release-candidate)
 - [Documentation and development](#documentation-and-development)
 - [Support the project](#support-the-project)
+- [License](#license)
 - [Upstream projects](#upstream-projects)
 
 ## Effects and device support
@@ -146,6 +149,30 @@ the [full-song test notes](docs/linux.md#full-song-wsl-directml-basic-check).
 AudioSR can change the texture of music. Compare the generated track with the
 source before using it in a final master.
 
+## Release readiness
+
+This project has completed selected Audacity 4 effect runs on Windows and
+Ubuntu under WSL 2. A source release candidate records that tested work.
+The installers are separate candidates with their own validation gates.
+
+| Deliverable | Current evidence | Remaining check |
+| --- | --- | --- |
+| Source release candidate | Audacity 4 effects ran on Windows and Ubuntu under WSL 2 using development setup scripts and external model files. | Test installation from the tagged source archive on another Windows 11 system and native Linux. |
+| Windows EXE setup | Installer logic passed isolated success, failure, and cancellation simulations on Windows 11. | Complete a real Audacity 4.04 install, selected model downloads, effect jobs, upgrade, and uninstall on the target system. |
+| Linux DEB/RPM setup | Development installation and WSL 2 effect runs passed; package candidates were built. | Complete native DEB and RPM installation, upgrade, effect jobs, and removal. |
+| GPU coverage | AMD DirectML routes were tested on Windows and WSL 2 for specific effects. | Validate Intel GPU and native Linux GPU routes on their target hardware. |
+
+The [public readiness checklist](docs/public_readiness.md) tracks the release
+gates. A source archive does not include model weights or a packaged installer.
+
+## Source release candidate
+
+GitHub's source ZIP and tarball for a tagged candidate contain the bridge
+source and development scripts. Follow [development bundle installation](docs/install_bundle.md)
+and the [Linux setup guide](docs/linux.md). Read the
+[source candidate notes](docs/source_release_notes.md) for tested configurations,
+external dependencies, and known limits before installing.
+
 ## Documentation and development
 
 `audacity4-native/` contains the Audacity extension, `effects/` the model
@@ -161,6 +188,11 @@ in `docs/Home.md`; a GitHub wiki will follow when the repository becomes public.
 Support development through [Buy Me a Coffee](https://buymeacoffee.com/nshidbaby)
 or visit [Darkhorse AI Music](https://www.youtube.com/@darkhorseaimusic) on
 YouTube.
+
+## License
+
+The bridge source is licensed under [GNU GPL version 3 only](LICENSE).
+Audacity, model weights, and other dependencies have their own licenses.
 
 ## Upstream projects
 

@@ -2,9 +2,8 @@
 
 OpenVINO Bridge is an independent Audacity 4 extension project for Windows and
 Linux. It has adapters for AudioSR super resolution, DeepFilterNet3 noise
-suppression, HTDemucs music separation, Whisper transcription, and mono
-MusicGen. This versioned page is the source for the GitHub wiki Home page.
-Publish it when wiki access is available.
+suppression, HTDemucs music separation, Whisper transcription, and MusicGen.
+This versioned page is the source for the GitHub wiki Home page.
 
 ## Start here
 
@@ -17,15 +16,15 @@ Publish it when wiki access is available.
 - [Whisper transcription](https://github.com/nshid/openvino-bridge/blob/main/docs/transcription.md)
 - [Music generation](https://github.com/nshid/openvino-bridge/blob/main/docs/music_generation.md)
 - [Packaging and release criteria](https://github.com/nshid/openvino-bridge/blob/main/docs/packaging.md)
+- [Source release candidate notes](https://github.com/nshid/openvino-bridge/blob/main/docs/source_release_notes.md)
 
 ## Current validation
 
-Audacity 4 adapters have completed Windows and Ubuntu WSL 2 tests. MusicGen is
-CPU only; its dialog accepts up to 300 seconds, while the longest completed
-continuation test is 21 seconds under Ubuntu WSL 2. That test crossed the
-20-second segment boundary, and a listener reported a seamless join. WSL 2
-AMD GPU runs use the Windows driver and do not establish native Linux AMD GPU
-support. Check the README for per-effect device status before installing.
+Audacity 4 adapters have completed selected Windows and Ubuntu WSL 2 tests.
+MusicGen completed a 300-second mono CPU output on Windows and a 60-second
+stereo AMD GPU output in Audacity 4 on each tested OS route. WSL 2 AMD GPU
+runs use the Windows driver and do not establish native Linux AMD GPU support.
+Check the README for per-effect device status before installing.
 
 ## Support
 

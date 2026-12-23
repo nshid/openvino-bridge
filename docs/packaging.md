@@ -1,39 +1,22 @@
-# Packaging plan
+# Packaging and release plan
 
-No public release asset is ready. Development bundle entry points are
-`audacity4-native/install_bridge.ps1` and `audacity4-native/install_bridge.sh`.
-They require an existing AudioSR bridge and dispatch effect-specific installers;
-see [bundle installation](install_bundle.md). Each future tagged release should
-provide self-contained Windows and Linux installers, checksums, prerequisites,
-and recovery steps for
-the supported Audacity 4 version. Model downloads require verified hashes and
-redistribution review.
+The first candidate is a tagged source release. GitHub generates source ZIP
+and tar.gz files for the tag. These contain the GPL-3.0-only bridge source,
+development setup scripts, and documentation. They do not include model
+weights, Python environments, compiled bridges, or the Windows/Linux setup
+packages. See the [source release notes](source_release_notes.md).
 
-`audacity4-native/package_release.py` builds Windows ZIP and Linux tar.gz
-archives from a clean Git commit, plus `SHA256SUMS` and `SOURCE_COMMIT`.
-The package step rejects CRLF shell scripts so Linux can execute the archive
-after extraction on Windows.
-The private `0.1.0-rc2` archives were extracted and their MusicGen installer
-selection passed check-only and actual reinstall on Windows and Ubuntu WSL 2.
-Both native ABI and WAV handoff checks passed. This validates an upgrade with
-existing model assets and build tools, not a clean-machine installation.
-These archives include source-based installers and exclude downloaded weights.
-Until a repository license is selected, `--allow-unlicensed-candidate` permits
-only a private `-rcN` test package. Do not publish such a candidate as a public
-release. Extract both archives and test their installers before uploading an
-asset to GitHub Releases.
+`audacity4-native/package_release.py` can also build development Windows ZIP
+and Linux tar.gz archives from a clean commit. Those archives are separate
+from GitHub's automatic source archives and are not installer releases.
 
-The installer must select a writable job directory on the installation
-filesystem or another user-selected location. It records the absolute path in
-`super_resolution.job_root`, checks free space, and preserves an existing job
-location during upgrades. Jobs and model weights stay outside the extension
-source. Neither an installer nor this repository should contain a developer's
-drive letter or account path.
+Windows EXE and Linux DEB/RPM installer candidates are under development.
+The Windows candidate must pass a real installation with selected model
+downloads, effect jobs, upgrade, cancellation, and uninstall on another
+Windows 11 system. The DEB and RPM candidates need native distribution
+checks. Only then should they be attached to a later installer release.
 
-Windows builds use a Visual Studio Developer PowerShell and
-`audacity4-native/build.ps1`. The Linux AudioSR development installer is
-`audacity4-native/install_linux.sh`; see [Linux setup](linux.md). Before
-publication, both platforms need clean-machine install, upgrade,
-cancellation, and uninstall tests. MusicGen's configured 300-second bound
-also needs an end-to-end run; the longest completed continuation test is
-21 seconds on Ubuntu WSL 2.
+The installer must derive writable job and model locations from user choices
+or platform defaults. It must preserve an explicitly selected job directory
+during upgrades. The source and packaged setup must never embed a developer's
+account path or drive location.
