@@ -1,4 +1,4 @@
-"""Experimental Linux CUDA/ROCm AudioSR worker using the upstream PyTorch model."""
+"""Experimental Linux GPU AudioSR worker using the upstream PyTorch model."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from scipy.signal import resample_poly
 import torch
 
 from audio_sr_float_wav import write_float32
+from audio_sr_gpu_device import gpu_device
 
 
 RATE = 48_000
@@ -22,20 +23,20 @@ WINDOW = 491_520  # 10.24 seconds, matching the OpenVINO bridge window
 OVERLAP = 4_800
 
 
-def gpu_identity(provider: str) -> str:
-    if provider not in ("CUDA", "ROCM"):
-        raise ValueError("Upstream PyTorch GPU device must be CUDA or ROCM")
-    if not torch.cuda.is_available():
-        raise RuntimeError(f"{provider} GPU is not visible to this PyTorch environment")
-    if provider == "ROCM" and not torch.version.hip:
-        raise RuntimeError("ROCM requested but this PyTorch build has no HIP support")
-    if provider == "CUDA" and not torch.version.cuda:
-        raise RuntimeError("CUDA requested but this PyTorch build has no NVIDIA CUDA support")
-    return torch.cuda.get_device_name(0)
-
-
-def _load_model(model_name: str, checkpoint: Path | None):
+def _load_model(model_name: str, checkpoint: Path | None, device: torch.device):
     from audiosr import pipeline
+
+    original_load = pipeline.torch.load
+    downloader = pipeline.download_checkpoint
+
+    def load_checkpoint(*args, **kwargs):
+        # AudioSR 0.0.7 passes a DirectML torch.device to torch.load, which
+        # torch-directml interprets as an integer adapter index and rejects.
+        # Deserialize on CPU, then let build_model move the complete model.
+        if kwargs.get("map_location") == device:
+            kwargs["map_location"] = "cpu"
+            print("stage=upstream-checkpoint-loaded-on-cpu", flush=True)
+        return original_load(*args, **kwargs)
 
     if checkpoint is not None:
         if not checkpoint.is_file():
@@ -43,18 +44,21 @@ def _load_model(model_name: str, checkpoint: Path | None):
         # Current upstream build_model accepts ckpt_path but overwrites it with
         # download_checkpoint(model_name). Redirect only this one model load to
         # the explicitly supplied local checkpoint; restore the function after.
-        downloader = pipeline.download_checkpoint
         pipeline.download_checkpoint = lambda _name: str(checkpoint)
-        try:
+    if device.type == "privateuseone":
+        pipeline.torch.load = load_checkpoint
+    try:
+        if checkpoint is not None:
             model = pipeline.build_model(ckpt_path=str(checkpoint),
-                                         device=torch.device("cuda:0"),
+                                         device=device,
                                          model_name=model_name)
-        finally:
-            pipeline.download_checkpoint = downloader
-    else:
-        print("stage=upstream-checkpoint source=upstream-cache-or-download", flush=True)
-        model = pipeline.build_model(device=torch.device("cuda:0"),
-                                     model_name=model_name)
+        else:
+            print("stage=upstream-checkpoint source=upstream-cache-or-download", flush=True)
+            model = pipeline.build_model(device=device,
+                                         model_name=model_name)
+    finally:
+        pipeline.download_checkpoint = downloader
+        pipeline.torch.load = original_load
     return model, pipeline.super_resolution
 
 
@@ -95,7 +99,7 @@ def _fade(start: int, length: int, total: int) -> np.ndarray:
 
 
 def run(args) -> None:
-    name = gpu_identity(args.device)
+    device, name = gpu_device(args.device)
     print(f"stage=upstream-gpu-ready provider={args.device} name={name}", flush=True)
     if args.window_seconds not in ("auto", "10.24"):
         raise ValueError("Upstream PyTorch GPU currently supports 10.24-second windows")
@@ -110,7 +114,7 @@ def run(args) -> None:
         divisor = math.gcd(rate, RATE)
         audio = resample_poly(audio, RATE // divisor, rate // divisor, axis=0).astype(np.float32)
     channels = np.ascontiguousarray(audio.T)
-    model, infer = _load_model(args.model_variant, args.checkpoint)
+    model, infer = _load_model(args.model_variant, args.checkpoint, device)
     starts = _starts(channels.shape[1])
     total = len(starts) * len(channels)
     accum = np.zeros(channels.shape, dtype=np.float64)
@@ -158,7 +162,7 @@ def main() -> None:
     parser.add_argument("output", type=Path)
     parser.add_argument("--models", type=Path)  # Common bridge command contract.
     parser.add_argument("--model-variant", choices=("basic", "speech"), default="basic")
-    parser.add_argument("--device", choices=("CUDA", "ROCM"), required=True)
+    parser.add_argument("--device", choices=("CUDA", "ROCM", "DML"), required=True)
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--threads", type=int, default=2)
     parser.add_argument("--steps", type=int, default=50)
@@ -181,3 +185,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

@@ -7,10 +7,13 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import types
 import unittest
+from unittest import mock
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "effects" / "audio_sr"))
 from openvino_device import (compile_with_cpu_fallback, device_available,
                              validate_device)
 from ov_bridge import super_resolve
@@ -95,6 +98,30 @@ class BridgeRouteTests(unittest.TestCase):
             self.assertIn("--device", report["command"])
             self.assertIn("GPU", report["command"])
             self.assertTrue(report["command"][1].endswith("audio_sr_runner.py"))
+
+    def test_wsl_directml_dry_run_selects_upstream_worker(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "ffmpeg").touch()
+            (root / "input.wav").touch()
+            checkpoint = root / "basic.ckpt"
+            checkpoint.touch()
+            config = {"model_root": str(root), "ffmpeg_bin": str(root),
+                      "super_resolution": {"enabled": True,
+                                           "backend": "upstream-pytorch",
+                                           "device": "DML",
+                                           "pytorch_python": sys.executable,
+                                           "pytorch_checkpoint": str(checkpoint)}}
+            output = io.StringIO()
+            # Exercise the Linux command route even when CI runs on Windows.
+            with mock.patch("ov_bridge.os", types.SimpleNamespace(name="posix")):
+                with contextlib.redirect_stdout(output):
+                    self.assertEqual(super_resolve(config, root / "input.wav",
+                                                   root / "output.wav", False, True), 0)
+            command = json.loads(output.getvalue())["command"]
+            self.assertTrue(command[1].endswith("audio_sr_upstream_runner.py"))
+            self.assertEqual(command[command.index("--device") + 1], "DML")
+            self.assertIn("--require-gpu", command)
 
 
 if __name__ == "__main__":

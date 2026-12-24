@@ -394,7 +394,7 @@ exports.createEffect = function () {
                   description: "Custom preset only: 1–100." },
                 { id: "precision", name: "Diffusion quality", type: "enum",
                   defaultValue: precisions[0].token, choices: precisions,
-                  description: "Basic: FP32 or FP16. Speech uses CPU." },
+                  description: "Basic: FP32 or FP16 where installed." },
                 { id: "normalizeRms", name: "Normalize output RMS", type: "enum",
                   defaultValue: "on", choices: [{ token: "on", name: "On" },
                                                 { token: "off", name: "Off" }],
