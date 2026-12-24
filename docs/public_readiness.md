@@ -11,9 +11,9 @@ separate deliverable with separate validation.
   binaries, and private job data are excluded from the source tree.
 - The current source and all reachable historical blobs were screened for
   user home paths, machine names, common credential formats, and private-key
-  markers. No matches were found for those categories. Older commits did
-  contain developer drive paths in test code and notes; the history is being
-  rewritten before publication.
+  markers. No matches were found for those categories. Historical developer
+  drive paths in test code and notes were replaced with example paths before
+  publication. The rewritten tree matches the reviewed source tree.
 - Windows 11 and Ubuntu under WSL 2 effect trials are described in
   [source release notes](source_release_notes.md). These are configuration
   specific tests and do not validate an installer on a fresh computer.
