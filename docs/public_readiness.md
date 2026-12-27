@@ -33,6 +33,6 @@ installer prerelease with a representative cross-platform test matrix.
 ## Wiki and branch protection
 
 The GitHub wiki Home page exists; [its versioned source](Home.md) remains in
-the repository. Protect `main` with a branch rule that blocks force pushes and
-deletion. Add required checks when the release workflows and their names are
+the repository. The `main` branch rule blocks force pushes and deletion.
+Required checks can be added when the release workflows and their names are
 stable.
