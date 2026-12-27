@@ -330,11 +330,13 @@ function precisionChoices(sr) {
 }
 
 function modelChoices(sr) {
-    const choices = [{ token: "basic", name: "Basic" }];
+    const available = sr && Array.isArray(sr.available_models) ? sr.available_models : ["basic", "speech"];
+    const choices = [];
+    if (available.includes("basic")) choices.push({ token: "basic", name: "Basic" });
     if (!sr || sr.backend !== "upstream-pytorch" ||
         (sr.device !== "DML" && sr.pytorch_speech_checkpoint) ||
         (sr.wsl_windows_bridge && sr.wsl_windows_bridge.enabled === true)) {
-        choices.push({ token: "speech", name: "Speech" });
+        if (available.includes("speech")) choices.push({ token: "speech", name: "Speech" });
     }
     return choices;
 }
@@ -393,7 +395,7 @@ exports.createEffect = function () {
                 // Audacity persists enum values by parameter id. The previous
                 // `model` id may contain the retired `music` token, which the
                 // host rejects before our validate() method can migrate it.
-                { id: "modelV2", name: "Model", type: "enum", defaultValue: "basic", choices: models,
+                { id: "modelV2", name: "Model", type: "enum", defaultValue: models[0].token, choices: models,
                   description: "Basic: general audio. Speech: voice." },
                 { id: "preset", name: "Processing preset", type: "enum", defaultValue: "listening",
                   description: "Diffusion steps: 2 checks operation only; use 50 for listening quality.",

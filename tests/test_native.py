@@ -180,11 +180,12 @@ def main() -> None:
                      string(str(wav)), string(str(wav)), string(str(noise_output)),
                      string(str(noise_log)), number(1), number(1), number(60), number(0),
                      string("auto"), string("noise"), string("off"), number(0), number(1),
-                     number(1), number(12), string("CPU")])
+                     number(1), number(12), string("CPU"), string("deepfilternet2")])
         assert noise_output.exists()
         noise_args = json.loads(noise_log.read_text(encoding="utf-8").split("fixture_args=", 1)[1].splitlines()[0])
         assert "denoise" in noise_args and "super-resolve" not in noise_args
         assert noise_args[noise_args.index("--device") + 1] == "CPU"
+        assert noise_args[noise_args.index("--noise-model") + 1] == "deepfilternet2"
         music_output = Path(temp) / "worker-music-output.wav"
         music_log = Path(temp) / "worker-music.log"
         call("run", [string(sys.executable), string(str(Path(__file__).resolve())),
@@ -221,6 +222,17 @@ def main() -> None:
         assert transcript_args[transcript_args.index("--speaker-prefix") + 1] == "Guest Speaker"
         assert transcript_args[transcript_args.index("--match-speakers") + 1] == "on"
         assert transcript.exists()
+        selected_transcript = Path(temp) / "selected-transcript.json"
+        selected_log = Path(temp) / "selected-transcript.log"
+        call("run", [string(sys.executable), string(str(Path(__file__).resolve())),
+                     string(str(wav)), string(str(wav)), string(str(selected_transcript)),
+                     string(str(selected_log)), number(1), number(1), number(60), number(0),
+                     string("auto"), string("whisper"), string("off"), number(0), number(1),
+                     number(0), number(12), string("CPU"), string("Speaker"), number(0), number(0),
+                     string("ggml-large-v2.bin")])
+        selected_args = json.loads(selected_log.read_text(encoding="utf-8").split("fixture_args=", 1)[1].splitlines()[0])
+        assert selected_args[selected_args.index("--whisper-model") + 1] == "ggml-large-v2.bin"
+        assert selected_transcript.exists()
         generated = Path(temp) / "generated.wav"
         generation_log = Path(temp) / "musicgen.log"
         unused_input = Path(temp) / "unused.wav"

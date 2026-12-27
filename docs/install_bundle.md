@@ -79,8 +79,10 @@ These installer checks do not establish a completed 300-second generation.
 
 ## MusicGen duration and test status
 
-The Windows and Linux MusicGen dialogs accept **1–300 seconds** and both
-installers set a 36-hour maximum job duration. These are configured limits.
+The Windows and Linux MusicGen dialogs use Audacity's built-in **Duration**
+control at the bottom of the Generate dialog. Set it to a whole number of
+seconds from **1–300**. Both installers set a 36-hour maximum job duration.
+These are configured limits.
 Completed tests include a 300-second Windows CPU mono job, 60-second stereo
 AMD GPU jobs in the Windows and Ubuntu WSL 2 Audacity 4 GUIs, and shorter CPU
 and stereo continuation checks. The two 60-second GPU outputs were byte-identical

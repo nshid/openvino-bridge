@@ -124,8 +124,7 @@ if ((check_only)); then
     fi
     echo "Intel OpenVINO GPU device: ${intel_gpu_device:-none detected}"
     if [[ "$intel_gpu" == enable && -z "$intel_gpu_device" ]]; then
-        echo 'Intel GPU was selected, but OpenVINO cannot see an Intel GPU.' >&2
-        exit 2
+        echo 'Intel GPU runtime validation will run after its Python environment is installed.'
     fi
     exit 0
 fi
@@ -136,8 +135,34 @@ if [[ ! -x "$python" ]]; then
     mkdir -p -- "$runtime_dir"
     python3 -m venv "$runtime_dir/venv-musicgen"
 fi
-"$python" -m pip install 'openvino==2026.4.1' 'openvino-tokenizers==2026.4.1.0' 'numpy>=1.26,<3'
-"$python" -c 'import openvino as ov, openvino_tokenizers; assert ov.__version__.startswith("2026.4.1")'
+intel_gpu_runtime=0
+if [[ "$intel_gpu" == enable ]]; then
+    intel_gpu_runtime=1
+elif [[ "$intel_gpu" == auto ]]; then
+    for vendor_path in /sys/class/drm/card*/device/vendor; do
+        if [[ -f "$vendor_path" && "$(cat "$vendor_path")" == 0x8086 ]]; then
+            intel_gpu_runtime=1
+            break
+        fi
+    done
+fi
+if ((intel_gpu_runtime)); then
+    openvino_version=2024.6.0
+    tokenizers_version=2024.6.0.0
+    numpy_requirement='numpy==1.26.4'
+else
+    openvino_version=2026.4.1
+    tokenizers_version=2026.4.1.0
+    numpy_requirement='numpy>=1.26,<3'
+fi
+echo "MusicGen OpenVINO runtime: $openvino_version (Intel GPU compatibility: $intel_gpu_runtime)"
+"$python" -m pip install "openvino==$openvino_version" "openvino-tokenizers==$tokenizers_version" "$numpy_requirement"
+"$python" - "$openvino_version" <<'PY'
+import sys
+import openvino as ov
+import openvino_tokenizers
+assert ov.__version__.startswith(sys.argv[1]), ov.__version__
+PY
 openvino_gpu_device="$("$python" "$source_dir/probe_musicgen_openvino_gpu.py" --device)"
 if [[ "$intel_gpu" == enable && -z "$openvino_gpu_device" ]]; then
     echo 'Intel GPU was selected, but OpenVINO cannot see an Intel GPU.' >&2

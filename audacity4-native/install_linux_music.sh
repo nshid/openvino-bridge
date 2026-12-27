@@ -12,6 +12,7 @@ Usage: bash audacity4-native/install_linux_music.sh [--model /path/to/htdemucs_f
        [--extension-dir /path/to/Audacity4/extensions/openvino-bridge-music-separation]
 
 Install the separate Audacity 4 music separation extension for Linux CPU.
+CPU uses the supplied ONNX model or the OpenVINO XML/BIN model pair.
 An Intel GPU option is added when OpenVINO and the model pair are available.
 Under WSL, an AMD GPU option is added when the installed Windows DirectML
 worker and shared-file handoff pass a preflight check.
@@ -22,6 +23,7 @@ EOF
 }
 
 model=''
+model_requested=0
 parent_python=''
 runtime_dir=''
 extension_dir=''
@@ -34,7 +36,7 @@ while (($#)); do
         --model|--python|--runtime-dir|--extension-dir|--openvino-model-root)
             (($# >= 2)) || { usage >&2; exit 2; }
             case "$1" in
-                --model) model="$2" ;;
+                --model) model="$2"; model_requested=1 ;;
                 --python) parent_python="$2" ;;
                 --runtime-dir) runtime_dir="$2" ;;
                 --extension-dir) extension_dir="$2" ;;
@@ -57,9 +59,10 @@ project="$(dirname -- "$source_dir")"
 data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
 runtime_dir="$(realpath -m -- "${runtime_dir:-$data_home/openvino-bridge-runtime}")"
 extension_dir="$(realpath -m -- "${extension_dir:-$data_home/Audacity/Audacity4/extensions/openvino-bridge-music-separation}")"
-model="$(realpath -m -- "${model:-$project/trial-output/htdemucs_fwd.onnx}")"
+if [[ -n "$model" ]]; then model="$(realpath -m -- "$model")"; fi
 if [[ -z "$parent_python" ]]; then
     for candidate in "$runtime_dir/venv-noise-openvino/bin/python" \
+                     "$runtime_dir/venv-cpu/bin/python" \
                      "$runtime_dir/venv-dml/bin/python"; do
         if [[ -x "$candidate" ]] &&
            "$candidate" -c 'import torch, numpy' >/dev/null 2>&1; then
@@ -68,7 +71,6 @@ if [[ -z "$parent_python" ]]; then
         fi
     done
 fi
-[[ -f "$model" ]] || { echo "Missing ONNX model: $model" >&2; exit 2; }
 [[ -x "$parent_python" ]] || {
     echo 'Pass --python pointing to a Linux environment with PyTorch and NumPy.' >&2
     exit 2
@@ -79,6 +81,12 @@ parent_python="$(cd -- "$(dirname -- "$parent_python")" && pwd -P)/$(basename --
     exit 2
 }
 extension_parent="$(dirname -- "$extension_dir")"
+if [[ -z "$openvino_model_root" ]]; then
+    fetched_models="$data_home/openvino-bridge-runtime/models"
+    if [[ -f "$fetched_models/htdemucs_v4.xml" && -f "$fetched_models/htdemucs_v4.bin" ]]; then
+        openvino_model_root="$fetched_models"
+    fi
+fi
 if [[ -z "$openvino_model_root" ]]; then
     audio_sr_config="$extension_parent/openvino-bridge/bridge_config.json"
     if [[ -f "$audio_sr_config" ]]; then
@@ -95,6 +103,15 @@ PY
 )"
     fi
 fi
+use_openvino_cpu=0
+if [[ ! -f "$model" ]]; then
+    if ((model_requested)); then echo "Missing requested ONNX model: $model" >&2; exit 2; fi
+    if [[ -z "$openvino_model_root" ]]; then
+        echo "Music separation needs an HTDemucs CPU ONNX model or the OpenVINO XML/BIN model pair." >&2
+        exit 2
+    fi
+    use_openvino_cpu=1
+fi
 if [[ -n "$openvino_model_root" ]]; then
     openvino_model_root="$(realpath -m -- "$openvino_model_root")"
     [[ -f "$openvino_model_root/htdemucs_v4.xml" &&
@@ -102,8 +119,8 @@ if [[ -n "$openvino_model_root" ]]; then
         echo 'Intel GPU OpenVINO HTDemucs model pair is missing.' >&2; exit 2;
     }
     if ! "$parent_python" -c 'import openvino, torch, numpy' >/dev/null 2>&1; then
-        if ((openvino_requested)); then
-            echo 'The selected Python needs OpenVINO for Intel GPU music separation.' >&2
+        if ((openvino_requested || use_openvino_cpu)); then
+            echo 'The selected Python needs OpenVINO for music separation.' >&2
             exit 2
         fi
         echo 'Intel GPU route skipped: the selected Python has no OpenVINO.'
@@ -117,7 +134,8 @@ if [[ "$runtime_dir" == "$extension_parent" || "$runtime_dir" == "$extension_par
 fi
 
 if ((check_only)); then
-    echo "Music separation model: $model"
+    echo "Music separation CPU backend: $(if ((use_openvino_cpu)); then echo OpenVINO; else echo ONNX; fi)"
+    echo "Music separation model: $(if ((use_openvino_cpu)); then echo "$openvino_model_root"; else echo "$model"; fi)"
     echo "Music separation Python: $parent_python"
     echo "Music separation extension: $extension_dir"
     exit 0
@@ -128,15 +146,18 @@ if pgrep -u "$(id -u)" -f '[a]udacity4portable' >/dev/null 2>&1; then
 fi
 
 ort_venv="$runtime_dir/venv-music-onnx-cpu"
-if [[ ! -x "$ort_venv/bin/python" ]]; then
-    mkdir -p -- "$runtime_dir"
-    python3 -m venv "$ort_venv"
+ort_python=''
+if (( ! use_openvino_cpu )); then
+    if [[ ! -x "$ort_venv/bin/python" ]]; then
+        mkdir -p -- "$runtime_dir"
+        python3 -m venv "$ort_venv"
+    fi
+    ort_python="$ort_venv/bin/python"
+    if ! "$ort_python" -c 'import onnxruntime as ort, numpy; assert ort.__version__ == "1.23.2"' >/dev/null 2>&1; then
+        "$ort_python" -m pip install 'numpy==1.26.4' 'onnxruntime==1.23.2'
+    fi
+    "$ort_python" -c 'import onnxruntime as ort; assert "CPUExecutionProvider" in ort.get_available_providers()'
 fi
-ort_python="$ort_venv/bin/python"
-if ! "$ort_python" -c 'import onnxruntime as ort, numpy; assert ort.__version__ == "1.23.2"' >/dev/null 2>&1; then
-    "$ort_python" -m pip install 'numpy==1.26.4' 'onnxruntime==1.23.2'
-fi
-"$ort_python" -c 'import onnxruntime as ort; assert "CPUExecutionProvider" in ort.get_available_providers()'
 
 dml_config='{}'
 if [[ -n "${WSL_DISTRO_NAME:-}" || "$(cat /proc/sys/kernel/osrelease)" == *[Mm]icrosoft* ]]; then
@@ -181,14 +202,17 @@ from pathlib import Path
 target, model, parent, ort, jobs, openvino_root, dml_json = sys.argv[1:]
 config = {"music_separation": {
     "torch_python": parent,
-    "onnx_python_cpu": ort,
-    "onnx_model_cpu": model,
     "device": "CPU",
     "job_root": jobs,
     "prevent_sleep_during_job": True,
     "max_job_duration_hours": 12,
     "window_timeout_seconds": 240,
 }}
+if ort:
+    config["music_separation"]["onnx_python_cpu"] = ort
+    config["music_separation"]["onnx_model_cpu"] = model
+else:
+    config["music_separation"]["cpu_backend"] = "openvino"
 if openvino_root:
     config["music_separation"]["openvino_python"] = parent
     config["music_separation"]["openvino_model_root"] = openvino_root

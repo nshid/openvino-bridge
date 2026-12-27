@@ -17,6 +17,8 @@ This versioned page is the source for the GitHub wiki Home page.
 - [Music generation](https://github.com/nshid/openvino-bridge/blob/main/docs/music_generation.md)
 - [Packaging and release criteria](https://github.com/nshid/openvino-bridge/blob/main/docs/packaging.md)
 - [Source release candidate notes](https://github.com/nshid/openvino-bridge/blob/main/docs/source_release_notes.md)
+- [Installer prerelease and tested systems](https://github.com/nshid/openvino-bridge/blob/main/docs/installer_release_notes.md)
+- [Installer downloads](https://github.com/nshid/openvino-bridge/releases/tag/v0.1.0-rc63)
 
 ## Current validation
 
@@ -25,6 +27,16 @@ MusicGen completed a 300-second mono CPU output on Windows and a 60-second
 stereo AMD GPU output in Audacity 4 on each tested OS route. WSL 2 AMD GPU
 runs use the Windows driver and do not establish native Linux AMD GPU support.
 Check the README for per-effect device status before installing.
+
+## Installer status
+
+The RC63 Windows x64 EXE and Linux x86_64 DEB, RPM, and portable archive are
+early candidates. Representative installation, removal, and short effect
+checks passed on Windows 10/11, Ubuntu 24.04, and Fedora 45. Models and Python
+dependencies download during setup. Native Linux GPU routes and optional
+models beyond the tested combinations still need broader validation. Read the
+[release notes](https://github.com/nshid/openvino-bridge/blob/main/docs/installer_release_notes.md)
+before installing. macOS is not packaged in this release.
 
 ## Support
 

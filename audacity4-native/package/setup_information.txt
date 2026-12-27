@@ -1,0 +1,20 @@
+OpenVINO Bridge for Audacity 4
+
+This setup installs bridge files for the current Windows user. It does not
+replace or modify Audacity 4 program files. The next pages identify your
+Audacity 4 executable and its user extensions directory.
+
+Choose the effects and optional Whisper speaker turns to configure. The bridge does not bundle or download the
+large AudioSR, music separation, Whisper, or MusicGen model files. Supply
+existing model paths when prompted during configuration. The speaker-matching
+model may be downloaded if it is missing, and Python dependencies may be
+downloaded for the effects you select.
+
+AudioSR FP16 and FP32 choices are available in the effect dialog when the
+selected backend and model files support them. Close Audacity 4 before
+configuring extensions.
+
+Administrator approval is not needed for this per-user installation.
+
+The bridge source is licensed under GPL-3.0-only. Model files have separate
+licenses and are supplied outside this installer.

@@ -2,6 +2,10 @@ param(
     [string]$AudioSrExtension = (Join-Path $env:LOCALAPPDATA 'Audacity\Audacity4\extensions\openvino-bridge'),
     [string]$RuntimeDir = (Join-Path $env:LOCALAPPDATA 'OpenVINO-Bridge'),
     [string]$NativeDll = '',
+    [string]$ModelRoot = '',
+    [string]$Python = '',
+    [ValidateSet('deepfilternet2', 'deepfilternet3', 'denseunet')]
+    [string[]]$NoiseModels = @('deepfilternet3'),
     [switch]$CheckOnly
 )
 
@@ -10,15 +14,29 @@ $project = Split-Path -Parent $PSScriptRoot
 $extensions = [System.IO.Path]::GetFullPath((Split-Path -Parent $AudioSrExtension))
 $target = Join-Path $extensions 'openvino-bridge-noise-suppression'
 $audioSrConfig = Join-Path $AudioSrExtension 'bridge_config.json'
-if (-not (Test-Path -LiteralPath $audioSrConfig -PathType Leaf)) {
-    throw "Existing AudioSR bridge config is missing: $audioSrConfig"
+if (Test-Path -LiteralPath $audioSrConfig -PathType Leaf) {
+    $config = Get-Content -LiteralPath $audioSrConfig -Raw | ConvertFrom-Json
+    if ($ModelRoot) { $config.model_root = $ModelRoot }
+} elseif ($ModelRoot) {
+    $config = [pscustomobject]@{ model_root = $ModelRoot; ffmpeg_bin = '' }
+} else {
+    throw 'Select a noise model root or install the AudioSR bridge first.'
 }
-$config = Get-Content -LiteralPath $audioSrConfig -Raw | ConvertFrom-Json
-$models = Join-Path $config.model_root 'deepfilternet3'
-foreach ($name in @('enc','erb_dec','df_dec')) {
-    foreach ($suffix in @('.xml','.bin')) {
-        $file = Join-Path $models ($name + $suffix)
-        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing model: $file" }
+$NoiseModels = @($NoiseModels | Select-Object -Unique)
+if (-not $NoiseModels.Count) { throw 'Select at least one noise suppression model.' }
+foreach ($variant in $NoiseModels) {
+    if ($variant -eq 'denseunet') {
+        $names = @('noise-suppression-denseunet-ll-0001')
+        $folder = $config.model_root
+    } else {
+        $names = @('enc','erb_dec','df_dec')
+        $folder = Join-Path $config.model_root $variant
+    }
+    foreach ($name in $names) {
+        foreach ($suffix in @('.xml','.bin')) {
+            $file = Join-Path $folder ($name + $suffix)
+            if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing model: $file" }
+        }
     }
 }
 
@@ -68,7 +86,7 @@ $sdkReady = [bool](Get-Command cl.exe -ErrorAction SilentlyContinue) -and
 
 Write-Host "Audacity extension: $AudioSrExtension"
 Write-Host "Noise extension target: $target"
-Write-Host "Model files: $models"
+Write-Host "Noise models: $($NoiseModels -join ', ')"
 Write-Host "Runtime: $RuntimeDir"
 Write-Host "Native DLL ready: $nativeReady"
 Write-Host "Windows SDK root: $sdkRoot"
@@ -94,18 +112,34 @@ if (-not $dllAscii.Contains('Invalid noise suppression device') -or -not $dllWid
 }
 
 $venv = Join-Path $RuntimeDir 'venv-noise-openvino'
-$python = Join-Path $venv 'Scripts\python.exe'
+if (-not $Python) { $Python = Join-Path $venv 'Scripts\python.exe' }
+$python = $Python
 if (-not (Test-Path -LiteralPath $python -PathType Leaf)) {
+    if ($PSBoundParameters.ContainsKey('Python')) { throw "Selected noise Python is missing: $python" }
     New-Item -ItemType Directory -Force -Path $RuntimeDir | Out-Null
-    & py.exe -3.12 -m venv $venv
-    if ($LASTEXITCODE -ne 0) { throw 'Could not create the noise suppression Python environment.' }
+    & (Join-Path $PSScriptRoot 'package\create_windows_venv.ps1') -BasePython $env:OPENVINO_BRIDGE_BOOTSTRAP_PYTHON -Target $venv
 }
-& $python -m pip install 'numpy==1.26.4' openvino
-if ($LASTEXITCODE -ne 0) { throw 'Could not install OpenVINO dependencies.' }
-& $python -m pip install 'torch==2.4.1' 'torchaudio==2.4.1' --index-url https://download.pytorch.org/whl/cpu
-if ($LASTEXITCODE -ne 0) { throw 'Could not install PyTorch CPU dependencies.' }
-& $python -c 'import numpy, openvino, torch, torchaudio'
-if ($LASTEXITCODE -ne 0) { throw 'Noise suppression Python imports failed.' }
+$depsReady = $false
+try {
+    & $python -c 'import numpy, openvino, torch, torchaudio' 2>$null
+    $depsReady = $LASTEXITCODE -eq 0
+} catch { $depsReady = $false }
+if (-not $depsReady) {
+    # PowerShell 5.1 turns native stderr (including harmless pip notices) into
+    # error records when the parent captures all streams. Check pip's exit code.
+    $savedErrorAction = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        & $python -m pip install 'numpy==1.26.4' openvino 2>&1 | ForEach-Object { Write-Output ([string]$_) }
+        $pipExit = $LASTEXITCODE
+        if ($pipExit -ne 0) { throw 'Could not install OpenVINO dependencies.' }
+        & $python -m pip install 'torch==2.4.1' 'torchaudio==2.4.1' --index-url https://download.pytorch.org/whl/cpu 2>&1 | ForEach-Object { Write-Output ([string]$_) }
+        $pipExit = $LASTEXITCODE
+        if ($pipExit -ne 0) { throw 'Could not install PyTorch CPU dependencies.' }
+    } finally { $ErrorActionPreference = $savedErrorAction }
+    & $python -c 'import numpy, openvino, torch, torchaudio'
+    if ($LASTEXITCODE -ne 0) { throw 'Noise suppression Python imports failed.' }
+}
 Write-Host 'Noise suppression dependencies: OK'
 
 New-Item -ItemType Directory -Force -Path $extensions, (Join-Path $RuntimeDir 'work\audacity4-jobs') | Out-Null
@@ -131,6 +165,7 @@ try {
         noise_suppression = @{
             openvino_python = $python
             device = 'CPU'
+            available_models = $NoiseModels
             job_root = (Join-Path $RuntimeDir 'work\audacity4-jobs')
             prevent_sleep_during_job = $true
             max_job_duration_hours = 12
@@ -138,9 +173,6 @@ try {
     }
     $json = $noiseConfig | ConvertTo-Json -Depth 8
     [System.IO.File]::WriteAllText((Join-Path $stage 'bridge_config.json'), $json + "`n", [System.Text.UTF8Encoding]::new($false))
-    if (Test-Path -LiteralPath $target) {
-        throw "Noise extension already exists: $target. Keep it for this test; an update installer can replace it later."
-    }
     $stageFull = [System.IO.Path]::GetFullPath($stage)
     $targetFull = [System.IO.Path]::GetFullPath($target)
     $withinExtensions = $extensions.TrimEnd('\') + '\'
@@ -148,7 +180,21 @@ try {
         -not $targetFull.StartsWith($withinExtensions, [System.StringComparison]::OrdinalIgnoreCase)) {
         throw 'Noise extension stage and target must stay within the Audacity extensions directory.'
     }
-    Move-Item -LiteralPath $stageFull -Destination $targetFull
+    $backup = $null
+    if (Test-Path -LiteralPath $targetFull) {
+        $backupRoot = Join-Path $RuntimeDir 'extension-backups'
+        New-Item -ItemType Directory -Force -Path $backupRoot | Out-Null
+        $backup = Join-Path $backupRoot ('openvino-bridge-noise.backup-' + [guid]::NewGuid().ToString('N'))
+        Move-Item -LiteralPath $targetFull -Destination $backup
+    }
+    try { Move-Item -LiteralPath $stageFull -Destination $targetFull }
+    catch {
+        if ($backup -and -not (Test-Path -LiteralPath $targetFull)) {
+            Move-Item -LiteralPath $backup -Destination $targetFull
+        }
+        throw
+    }
+    if ($backup) { Write-Host "Previous noise extension backed up: $backup" }
     Write-Host "Installed: $target"
     Write-Host 'Restart Windows Audacity 4, then select Effect > Extension > OpenVINO Bridge Noise Suppression.'
 } finally {

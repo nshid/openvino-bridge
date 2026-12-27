@@ -7,6 +7,19 @@ if (-not $OutputPath) {
     $OutputPath = Join-Path $BuildDir 'openvino_bridge_native.dll'
 }
 $OutputPath = [System.IO.Path]::GetFullPath($OutputPath)
+$prebuilt = $env:OPENVINO_BRIDGE_PREBUILT_NATIVE
+if ($prebuilt) {
+    if (-not (Test-Path -LiteralPath $prebuilt -PathType Leaf)) { throw "Missing packaged native DLL: $prebuilt" }
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $OutputPath) | Out-Null
+    if (-not [System.IO.Path]::GetFullPath($prebuilt).Equals($OutputPath, [System.StringComparison]::OrdinalIgnoreCase)) {
+        Copy-Item -LiteralPath $prebuilt -Destination $OutputPath -Force
+    }
+    $bytes = [System.IO.File]::ReadAllBytes($OutputPath)
+    $peOffset = [System.BitConverter]::ToInt32($bytes, 0x3c)
+    if ([System.BitConverter]::ToUInt16($bytes, $peOffset + 4) -ne 0x8664) { throw 'Packaged native DLL is not x64.' }
+    Write-Host "Using packaged $OutputPath"
+    return
+}
 $SourcePath = Join-Path $SourceDir 'native\openvino_bridge_native.cpp'
 $ImportLibrary = Join-Path $BuildDir ('openvino_bridge_native.' + [guid]::NewGuid().ToString('N') + '.lib')
 

@@ -6,6 +6,8 @@ usage() {
 Usage: bash audacity4-native/install_linux.sh \
        [--models /path/to/openvino-models] [--backend openvino|upstream-pytorch] \
        [--device CPU|GPU|GPU.N|CUDA|ROCM|DML] [--checkpoint /path/to/basic.ckpt] \
+       [--noise-models auto|deepfilternet3,deepfilternet2,denseunet] \
+       [--install-components both|audiosr|noise] \
        [--dml-window-seconds 1.28|2.56|5.12] \
        [--windows-offload-python /mnt/drive/path/python.exe \
         --windows-offload-bridge /mnt/drive/path/ov_bridge.py \
@@ -32,6 +34,8 @@ EOF
 }
 
 models=''
+noise_models=auto
+install_components=both
 models_explicit=false
 python=''
 runtime_dir=''
@@ -48,10 +52,12 @@ windows_offload_config=''
 windows_offload_shared_dir=''
 while (($#)); do
     case "$1" in
-        --models|--python|--runtime-dir|--extension-dir|--ffmpeg|--backend|--device|--checkpoint|--speech-checkpoint|--dml-window-seconds|--windows-offload-python|--windows-offload-bridge|--windows-offload-config|--windows-offload-shared-dir)
+        --models|--noise-models|--install-components|--python|--runtime-dir|--extension-dir|--ffmpeg|--backend|--device|--checkpoint|--speech-checkpoint|--dml-window-seconds|--windows-offload-python|--windows-offload-bridge|--windows-offload-config|--windows-offload-shared-dir)
             (($# >= 2)) || { usage >&2; exit 2; }
             case "$1" in
                 --models) models="$2"; models_explicit=true ;;
+                --noise-models) noise_models="$2" ;;
+                --install-components) install_components="$2" ;;
                 --python) python="$2" ;;
                 --runtime-dir) runtime_dir="$2" ;;
                 --extension-dir) extension_dir="$2" ;;
@@ -71,6 +77,7 @@ while (($#)); do
         *) usage >&2; exit 2 ;;
     esac
 done
+case "$install_components" in both|audiosr|noise) ;; *) usage >&2; exit 2 ;; esac
 if [[ "$(uname -s)" != Linux || "$(uname -m)" != x86_64 ]]; then
     echo 'Linux x86_64 is required for this development installer.' >&2
     exit 2
@@ -106,6 +113,10 @@ PY
 fi
 backend="${backend:-openvino}"
 device="${device:-CPU}"
+if [[ "$install_components" == noise ]]; then
+    backend=openvino
+    device=CPU
+fi
 dml_window_seconds="${dml_window_seconds:-5.12}"
 if [[ "$dml_window_seconds" != 1.28 && "$dml_window_seconds" != 2.56 && "$dml_window_seconds" != 5.12 ]]; then
     echo 'DML window size must be 1.28, 2.56, or 5.12 seconds.' >&2
@@ -153,15 +164,19 @@ fi
 if [[ "$backend" == openvino && -z "$models" ]]; then
     for candidate in "$data_home/openvino-bridge/models" "$HOME/openvino-models" \
                      /mnt/*/"Program Files"/Audacity/openvino-models; do
-        if [[ -f "$candidate/audiosr/basic/ddpm.xml" &&
-              -f "$candidate/audiosr/speech/ddpm.xml" ]]; then
+        if { [[ "$install_components" == noise ]] &&
+              [[ -f "$candidate/deepfilternet3/enc.xml" ||
+                 -f "$candidate/deepfilternet2/enc.xml" ||
+                 -f "$candidate/noise-suppression-denseunet-ll-0001.xml" ]]; } ||
+           { [[ -f "$candidate/audiosr/basic/ddpm.xml" &&
+                -f "$candidate/audiosr/speech/ddpm.xml" ]]; }; then
             models="$candidate"
             echo "Found OpenVINO models: $models"
             break
         fi
     done
     [[ -n "$models" ]] || {
-        echo 'OpenVINO AudioSR models were not found. Pass --models /path/to/openvino-models.' >&2
+        echo 'Selected OpenVINO models were not found. Pass --models /path/to/openvino-models.' >&2
         exit 2
     }
 fi
@@ -172,7 +187,7 @@ if [[ -n "$models" ]]; then
 fi
 runtime_dir="$(realpath -m -- "$runtime_dir")"
 extension_dir="$(realpath -m -- "$extension_dir")"
-if ! command -v c++ >/dev/null ||
+if { [[ -z "${OPENVINO_BRIDGE_PREBUILT_NATIVE:-}" ]] && ! command -v c++ >/dev/null; } ||
    { [[ -z "$ffmpeg" ]] && ! command -v ffmpeg >/dev/null; } ||
    ! python3 -m venv --help >/dev/null 2>&1; then
     command -v apt-get >/dev/null || {
@@ -191,10 +206,14 @@ fi
 ffmpeg="${ffmpeg:-$(command -v ffmpeg || true)}"
 [[ -x "$ffmpeg" ]] || { echo 'FFmpeg is missing; pass --ffmpeg.' >&2; exit 2; }
 if [[ -z "$python" ]]; then
-    venv="$runtime_dir/venv-${device,,}"
+    if [[ "$install_components" == noise ]]; then
+        venv="$runtime_dir/venv-noise-openvino"
+    else
+        venv="$runtime_dir/venv-${device,,}"
+    fi
     if [[ ! -x "$venv/bin/python" ]]; then
         mkdir -p -- "$runtime_dir"
-        if ! python3 -m venv "$venv"; then
+        if ! python3 -m venv --clear "$venv"; then
             if command -v apt-get >/dev/null; then
                 echo 'Installing python3-venv to create the bridge environment.'
                 if [[ "$(id -u)" == 0 ]]; then
@@ -211,7 +230,15 @@ if [[ -z "$python" ]]; then
     fi
     python="$venv/bin/python"
     "$python" -m pip install --upgrade pip
-    if [[ "$backend" == openvino ]]; then
+    if [[ "$install_components" == noise ]]; then
+        if ! "$python" -c 'import numpy, openvino' >/dev/null 2>&1; then
+            "$python" -m pip install 'numpy==1.26.4' openvino
+        fi
+        if ! "$python" -c 'import torch, torchaudio' >/dev/null 2>&1; then
+            "$python" -m pip install torch==2.4.1 torchaudio==2.4.1 \
+                --index-url https://download.pytorch.org/whl/cpu
+        fi
+    elif [[ "$backend" == openvino ]]; then
         if ! "$python" -c 'import numpy, openvino, torch, torchaudio' >/dev/null 2>&1; then
             "$python" -m pip install 'numpy==1.26.4' openvino
             "$python" -m pip install torch==2.4.1 torchaudio==2.4.1 \
@@ -244,7 +271,14 @@ python="$(cd -- "$(dirname -- "$python")" && pwd -P)/$(basename -- "$python")"
 # AudioSR's upstream PyTorch environments may use a different NumPy/PyTorch
 # stack. Keep DeepFilterNet3 in its own OpenVINO environment in those installs.
 noise_python="$python"
-if [[ "$backend" != openvino && -f "$models/deepfilternet3/enc.xml" ]]; then
+if [[ "$install_components" == noise ]] &&
+   ! "$noise_python" -c 'import numpy, openvino, torch, torchaudio' >/dev/null 2>&1; then
+    echo 'Noise suppression requires NumPy, OpenVINO, PyTorch, and Torchaudio in its Python environment.' >&2
+    exit 2
+fi
+if [[ "$backend" != openvino && ( -f "$models/deepfilternet3/enc.xml" ||
+     -f "$models/deepfilternet2/enc.xml" ||
+     -f "$models/noise-suppression-denseunet-ll-0001.xml" ) ]]; then
     noise_venv="$runtime_dir/venv-noise-openvino"
     if [[ ! -x "$noise_venv/bin/python" ]]; then
         python3 -m venv "$noise_venv"
@@ -273,7 +307,7 @@ if [[ "$backend" == upstream-pytorch && "$device" != DML && -z "$speech_checkpoi
     export HF_HOME="$runtime_dir/model-cache"
     speech_checkpoint="$("$python" -c 'from huggingface_hub import hf_hub_download; print(hf_hub_download("haoheliu/audiosr_speech", "pytorch_model.bin"))')"
 fi
-if [[ "$backend" == openvino ]]; then
+if [[ "$backend" == openvino && "$install_components" != noise ]]; then
 for name in vae_feature_extract post_quant_conv audiosr_decoder vocoder; do
     for suffix in xml bin; do
         [[ -f "$models/audiosr/$name.$suffix" ]] || {
@@ -310,7 +344,7 @@ if not found:
     sys.exit(f'Requested Intel OpenVINO device {requested} is unavailable')
 PY
 fi
-else
+elif [[ "$install_components" != noise ]]; then
     checkpoint="$(realpath -- "$checkpoint")"
     [[ -f "$checkpoint" ]] || { echo "Missing checkpoint: $checkpoint" >&2; exit 2; }
     if [[ -n "$speech_checkpoint" ]]; then
@@ -394,18 +428,18 @@ config = {
 destination.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 PY
 fi
-"$python" - "$stage/bridge_config.json" "$backend" "$device" "$models" "$python" "$checkpoint" "$speech_checkpoint" "$ffmpeg" "$job_root" "$dml_window_seconds" "$windows_offload_python" "$windows_offload_bridge" "$windows_offload_config" "$windows_offload_shared_dir" "$noise_python" <<'PY'
+"$python" - "$stage/bridge_config.json" "$backend" "$device" "$models" "$python" "$checkpoint" "$speech_checkpoint" "$ffmpeg" "$job_root" "$dml_window_seconds" "$windows_offload_python" "$windows_offload_bridge" "$windows_offload_config" "$windows_offload_shared_dir" "$noise_python" "$noise_models" "$install_components" <<'PY'
 import json
 import sys
 from pathlib import Path
 
-target, backend, device, models, python, checkpoint, speech_checkpoint, ffmpeg, jobs, dml_window, offload_python, offload_bridge, offload_config, offload_shared, noise_python = sys.argv[1:]
+target, backend, device, models, python, checkpoint, speech_checkpoint, ffmpeg, jobs, dml_window, offload_python, offload_bridge, offload_config, offload_shared, noise_python, noise_models, install_components = sys.argv[1:]
 path = Path(target)
 config = json.loads(path.read_text(encoding='utf-8'))
 sr = config.setdefault('super_resolution', {})
 sr.update(backend=backend, device=device, openvino_python=python,
           pytorch_python=python, require_gpu=(device != 'CPU'),
-          job_root=jobs, job_retention_days=30, enabled=True,
+          job_root=jobs, job_retention_days=30, enabled=(install_components != 'noise'),
           window_seconds=(dml_window if device == 'DML' else '10.24'), low_memory=True)
 if device == 'DML':
     sr['bounded_dml_window_seconds'] = dml_window
@@ -430,6 +464,22 @@ config['model_root'] = models
 config['ffmpeg_bin'] = str(Path(ffmpeg).parent)
 ns = config.setdefault('noise_suppression', {})
 ns.update(openvino_python=noise_python, device='CPU', job_root=jobs)
+from pathlib import Path
+root = Path(models)
+available = []
+for variant in ('deepfilternet3', 'deepfilternet2', 'denseunet'):
+    files = ([root / variant / (name + suffix)
+              for name in ('enc', 'erb_dec', 'df_dec') for suffix in ('.xml', '.bin')]
+             if variant != 'denseunet' else
+             [root / ('noise-suppression-denseunet-ll-0001' + suffix)
+              for suffix in ('.xml', '.bin')])
+    if all(path.is_file() for path in files):
+        available.append(variant)
+selected = available if noise_models == 'auto' else noise_models.split(',')
+if not selected or len(selected) != len(set(selected)) or any(
+        variant not in available for variant in selected):
+    raise SystemExit('Selected noise models are missing or invalid')
+ns['available_models'] = selected
 ns.setdefault('prevent_sleep_during_job', True)
 ns.setdefault('max_job_duration_hours', 12)
 for key in ('ddpm_directml_experimental', 'conditioner_directml_experimental',
@@ -441,7 +491,20 @@ for key in ('ddpm_directml_experimental', 'conditioner_directml_experimental',
 path.write_text(json.dumps(config, indent=2) + '\n', encoding='utf-8')
 PY
 "$python" "$source_dir/../tests/test_native.py" "$stage/platform/linux/x86_64/openvino_bridge_native.so"
-"$python" "$stage/ov_bridge.py" --config "$stage/bridge_config.json" diagnostics
+if [[ "$install_components" == noise ]]; then
+    "$python" - "$stage/bridge_config.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding='utf-8') as source:
+    config = json.load(source)
+assert config['noise_suppression']['available_models']
+assert not config['super_resolution']['enabled']
+print('Noise-only bridge configuration: OK')
+PY
+else
+    "$python" "$stage/ov_bridge.py" --config "$stage/bridge_config.json" diagnostics
+fi
 # Audacity 4 discovers one effect from each extension manifest. Give the
 # denoiser its own extension identity while reusing the tested bridge bundle.
 noise_stage="$(mktemp -d -- "$extension_parent/.openvino-bridge-noise-stage.XXXXXXXX")"
@@ -461,19 +524,19 @@ for old_backup in "$extension_dir".backup-* "$noise_extension_dir".backup-*; do
 done
 backup=''
 noise_backup=''
-if [[ -e "$extension_dir" ]]; then
+if [[ "$install_components" != noise && -e "$extension_dir" ]]; then
     backup="$backup_root/$(basename -- "$extension_dir").backup-$(date +%Y%m%d-%H%M%S)-$$"
     [[ ! -e "$backup" ]] || { echo "Backup path exists: $backup" >&2; exit 2; }
     mv -- "$extension_dir" "$backup"
     echo "Previous extension backed up: $backup"
 fi
-if [[ -e "$noise_extension_dir" ]]; then
+if [[ "$install_components" != audiosr && -e "$noise_extension_dir" ]]; then
     noise_backup="$backup_root/$(basename -- "$noise_extension_dir").backup-$(date +%Y%m%d-%H%M%S)-$$"
     [[ ! -e "$noise_backup" ]] || { echo "Backup path exists: $noise_backup" >&2; exit 2; }
     mv -- "$noise_extension_dir" "$noise_backup"
     echo "Previous noise extension backed up: $noise_backup"
 fi
-if ! mv -- "$stage" "$extension_dir"; then
+if [[ "$install_components" != noise ]] && ! mv -- "$stage" "$extension_dir"; then
     if [[ -n "$backup" && ! -e "$extension_dir" ]]; then
         mv -- "$backup" "$extension_dir"
     fi
@@ -483,19 +546,23 @@ if ! mv -- "$stage" "$extension_dir"; then
     echo 'Could not install the new extension; restored the previous one.' >&2
     exit 1
 fi
-stage=''
-if ! mv -- "$noise_stage" "$noise_extension_dir"; then
-    mv -- "$extension_dir" "$backup_root/$(basename -- "$extension_dir").failed-$(date +%Y%m%d-%H%M%S)-$$"
+if [[ "$install_components" != noise ]]; then stage=''; fi
+if [[ "$install_components" != audiosr ]] && ! mv -- "$noise_stage" "$noise_extension_dir"; then
+    if [[ "$install_components" != noise ]]; then
+        mv -- "$extension_dir" "$backup_root/$(basename -- "$extension_dir").failed-$(date +%Y%m%d-%H%M%S)-$$"
+    fi
     if [[ -n "$backup" ]]; then mv -- "$backup" "$extension_dir"; fi
     if [[ -n "$noise_backup" ]]; then mv -- "$noise_backup" "$noise_extension_dir"; fi
     echo 'Could not install noise suppression; restored the previous extensions.' >&2
     exit 1
 fi
-noise_stage=''
-echo "Installed: $extension_dir"
-echo "Installed: $noise_extension_dir"
+if [[ "$install_components" != audiosr ]]; then noise_stage=''; fi
+if [[ "$install_components" != noise ]]; then echo "Installed: $extension_dir"; fi
+if [[ "$install_components" != audiosr ]]; then echo "Installed: $noise_extension_dir"; fi
 echo "Jobs: $job_root"
-if [[ "$device" == DML ]]; then
+if [[ "$install_components" == noise ]]; then
+    echo 'Restart Audacity 4. Test a short Noise Suppression selection first.'
+elif [[ "$device" == DML ]]; then
     echo "DirectML AudioSR window size: $dml_window_seconds seconds."
     echo 'Restart Audacity 4. Test a short Basic selection first; Speech requires the OpenVINO CPU install.'
 else

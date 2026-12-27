@@ -751,9 +751,15 @@ def main() -> int:
     parser.add_argument("--model", choices=("basic", "speech", "noise", "music", "whisper", "musicgen"), default="basic")
     parser.add_argument("--device", choices=("CPU", "GPU", "DML"),
                         help="Device for noise suppression or music separation")
+    parser.add_argument("--noise-model", choices=("deepfilternet2", "deepfilternet3", "denseunet"),
+                        default="deepfilternet3", help="Installed noise suppression model")
     parser.add_argument("--speaker-labels", choices=("on", "off"), default="off")
     parser.add_argument("--speaker-prefix", default="Speaker")
     parser.add_argument("--match-speakers", choices=("on", "off"), default="off")
+    parser.add_argument("--whisper-model", choices=("ggml-base.bin", "ggml-small.bin",
+                        "ggml-small.en-tdrz.bin", "ggml-medium.bin", "ggml-large-v1.bin",
+                        "ggml-large-v2.bin", "ggml-large-v3.bin"),
+                        help="Installed Whisper model for this transcription job")
     parser.add_argument("--output-rms", choices=("off", "intel-per-channel"),
                         help="Match source RMS per channel and window, as in Intel AudioSR")
     parser.add_argument("--seed", type=int, help="Override AudioSR random seed")
@@ -869,7 +875,24 @@ def main() -> int:
         device = args.device or "CPU"
         if device not in ("CPU", "GPU"):
             raise ValueError("Transcription device must be CPU or Intel GPU")
-        model_name = "ggml-small.en-tdrz.bin" if speakers else "ggml-base.bin"
+        configured_model = ts.get("model_name", "ggml-base.bin")
+        allowed_models = {"ggml-base.bin", "ggml-small.en-tdrz.bin", "ggml-small.bin",
+                          "ggml-medium.bin", "ggml-large-v1.bin", "ggml-large-v2.bin",
+                          "ggml-large-v3.bin"}
+        if not isinstance(configured_model, str) or configured_model not in allowed_models:
+            raise ValueError("Unsupported Whisper model name in transcription config")
+        installed_models = ts.get("available_models", [configured_model])
+        if (not isinstance(installed_models, list) or not installed_models or
+            any(not isinstance(name, str) or name not in allowed_models for name in installed_models) or
+            len(set(installed_models)) != len(installed_models) or configured_model not in installed_models):
+            raise ValueError("Invalid installed Whisper model list")
+        model_name = args.whisper_model or configured_model
+        if speakers and "available_models" not in ts and args.whisper_model is None:
+            model_name = "ggml-small.en-tdrz.bin"  # Existing single-model installations.
+        elif model_name not in installed_models:
+            raise ValueError("Selected Whisper model was not installed")
+        if speakers and model_name != "ggml-small.en-tdrz.bin":
+            raise ValueError("Speaker labels require Small English (tinydiarize)")
         model = Path(ts.get("model_root", "")) / model_name
         if not model.is_file():
             raise FileNotFoundError(f"Whisper model missing: {model_name}")
@@ -912,17 +935,17 @@ def main() -> int:
             raise ValueError("Invalid music separation sleep or duration settings")
         outcome = {}
         with hold_job_awake(args.output.parent.name, enabled, hours, outcome):
-            if device == "GPU":
+            if device == "GPU" or (device == "CPU" and ms.get("cpu_backend") == "openvino"):
                 model_root = Path(ms.get("openvino_model_root", ""))
                 openvino_python = Path(ms.get("openvino_python", ""))
                 if (not (model_root / "htdemucs_v4.xml").is_file()
                         or not (model_root / "htdemucs_v4.bin").is_file()
                         or not openvino_python.is_file()):
-                    raise FileNotFoundError("Intel GPU HTDemucs model or OpenVINO Python is missing")
+                    raise FileNotFoundError("OpenVINO HTDemucs model or Python is missing")
                 if openvino_python.resolve() != Path(sys.executable).resolve():
-                    raise ValueError("Intel GPU OpenVINO environment must match the bridge Python")
+                    raise ValueError("Music separation OpenVINO environment must match the bridge Python")
                 from effects.music_separation.htdemucs_worker import separate as separate_openvino
-                separate_openvino(args.input, args.output.parent, model_root, "GPU")
+                separate_openvino(args.input, args.output.parent, model_root, device)
             else:
                 suffix = "dml" if device == "DML" else "cpu"
                 model = Path(ms.get(f"onnx_model_{suffix}", ""))
@@ -952,10 +975,21 @@ def main() -> int:
         if (not isinstance(enabled, bool) or isinstance(hours, bool)
                 or not isinstance(hours, (int, float)) or not 0 < hours <= 168):
             raise ValueError("Invalid noise suppression sleep or duration settings")
-        from deepfilternet3_worker import run as run_deepfilternet3
+        available = ns.get("available_models", ["deepfilternet3"])
+        if (not isinstance(available, list) or args.noise_model not in available
+                or any(item not in ("deepfilternet2", "deepfilternet3", "denseunet")
+                       for item in available)):
+            raise ValueError("Selected noise model is not installed")
         outcome = {}
         with hold_job_awake(args.output.parent.name, enabled, hours, outcome):
-            run_deepfilternet3(args.input, args.output, Path(config["model_root"]), device)
+            if args.noise_model == "denseunet":
+                from denseunet_noise_probe import run as run_denseunet
+                run_denseunet(args.input, args.output, Path(config["model_root"]),
+                              device, max_seconds=None)
+            else:
+                from deepfilternet3_worker import run as run_deepfilternet
+                run_deepfilternet(args.input, args.output, Path(config["model_root"]),
+                                  device, variant=args.noise_model)
             outcome["code"] = 0
             return 0
     if args.command == "super-resolve":

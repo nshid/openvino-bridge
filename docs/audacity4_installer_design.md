@@ -1,6 +1,8 @@
 # Audacity 4 installer design
 
-The source ZIP and tar.gz are test artifacts. The release installers should
+The source ZIP and tar.gz are test artifacts. Private EXE, DEB, and RPM setup
+candidates are built by the scripts in `audacity4-native/package`; their
+per-user setup flow is described in `docs/audacity4_setup_candidate.md`. The release installers should
 present the same effect and model choices on Windows and Linux, while installing
 extensions into the current user's Audacity 4 profile. They should not modify
 Audacity itself.
@@ -14,9 +16,13 @@ Audacity itself.
   setup command. The package's root installation step must not write to a
   particular user's home directory. The setup command should present the
   effect and model choices, then install into that user's Audacity profile.
-- RPM can follow once a supported RPM distribution and Audacity 4 installation
-  have passed the same tests. A DEB is the first Linux package because Ubuntu
-  is the currently tested environment.
+- RPM is built as a private candidate. It still needs installation and Audacity
+  inference testing on a native RPM distribution before release.
+- Portable Linux: provide an x86_64 AppImage setup launcher and a portable
+  tar.gz bundle alongside DEB/RPM. Both should use the same per-user setup
+  payload and effect/model choices. The tar.gz entry point must work without
+  a graphical desktop. Document AppImage extraction for systems without FUSE.
+  Test fresh install, upgrade, cancellation, and removal before release.
 
 ## Choices and prerequisites
 
@@ -40,8 +46,7 @@ the presence of a GPU.
 Build and extract each package in an isolated location. Check fresh install,
 upgrade, selection of each effect, cancellation, restart, and removal. Run a
 short inference job from each installed effect on Windows and a native Linux
-distribution. The Windows development bundle currently depends on an existing
-AudioSR extension, so it cannot yet serve as the clean-install backend for
-the EXE. Preserve that limitation until the base extension is bootstrapped by
-the new installer. Keep the repository and release private until licensing,
+distribution. The Windows bundle now has an AudioSR bootstrap, but a clean
+installation still needs external AudioSR models, FFmpeg, and Python 3.12.
+Keep the repository and release private until licensing,
 asset rights, and package tests are complete.

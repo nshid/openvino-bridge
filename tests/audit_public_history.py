@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,7 +48,8 @@ def inspect(label: str, data: bytes, findings: set[tuple[str, str]]) -> None:
 
 def main() -> None:
     objects = {}
-    for line in git("rev-list", "--objects", "--all").splitlines():
+    refs = sys.argv[1:] or ["--all"]
+    for line in git("rev-list", "--objects", *refs).splitlines():
         sha, _, name = line.partition(b" ")
         objects[sha] = name.decode("utf-8", "replace") or sha.decode("ascii")
     stream = git("cat-file", "--batch", input=b"\n".join(objects) + b"\n")

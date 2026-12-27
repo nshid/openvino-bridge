@@ -6,25 +6,31 @@ usage() {
     cat <<'EOF'
 Usage: bash audacity4-native/install_linux_transcription.sh [--model-root /path/to/openvino-models]
        [--runtime-dir /writable/path] [--extension-dir /path/to/Audacity4/extensions/openvino-bridge-transcription]
-       [--speaker-model /path/to/voxceleb_resnet34.onnx] [--check-only]
+       [--speaker-model /path/to/voxceleb_resnet34.onnx]
+       [--whisper-model base|small|small-english|medium|large-v1|large-v2|large-v3]
+       [--whisper-models base,small,small-english,medium,large-v1,large-v2,large-v3] [--check-only]
 
 Installs a separate Audacity 4 transcription extension with CPU inference.
-The existing ggml-base.bin and ggml-small.en-tdrz.bin models are required.
+Every selected GGML model file is required. Speaker labels need Small English tinydiarize.
 Close Audacity before installing. The previous extension is backed up.
 EOF
 }
 
 model_root=''
+whisper_model=base
+whisper_models=''
 speaker_model=''
 runtime_dir=''
 extension_dir=''
 check_only=0
 while (($#)); do
     case "$1" in
-        --model-root|--runtime-dir|--extension-dir|--speaker-model)
+        --model-root|--runtime-dir|--extension-dir|--speaker-model|--whisper-model|--whisper-models)
             (($# >= 2)) || { usage >&2; exit 2; }
             case "$1" in
                 --model-root) model_root="$2" ;;
+                --whisper-model) whisper_model="$2" ;;
+                --whisper-models) whisper_models="$2" ;;
                 --runtime-dir) runtime_dir="$2" ;;
                 --extension-dir) extension_dir="$2" ;;
                 --speaker-model) speaker_model="$2" ;;
@@ -35,6 +41,25 @@ while (($#)); do
         *) usage >&2; exit 2 ;;
     esac
 done
+IFS=',' read -r -a requested_models <<< "${whisper_models:-$whisper_model}"
+((${#requested_models[@]} > 0)) || { echo 'Select at least one Whisper model.' >&2; exit 2; }
+selected_models=()
+declare -A seen_models=()
+speaker_available=0
+for token in "${requested_models[@]}"; do
+    case "$token" in
+        base) name='ggml-base.bin' ;;
+        small) name='ggml-small.bin' ;;
+        small-english) name='ggml-small.en-tdrz.bin'; speaker_available=1 ;;
+        medium) name='ggml-medium.bin' ;;
+        large-v1) name='ggml-large-v1.bin' ;;
+        large-v2) name='ggml-large-v2.bin' ;;
+        large-v3) name='ggml-large-v3.bin' ;;
+        *) echo "Unknown Whisper model: $token" >&2; exit 2 ;;
+    esac
+    if [[ ! -v seen_models[$name] ]]; then selected_models+=("$name"); seen_models[$name]=1; fi
+done
+selected_model="${selected_models[0]}"
 [[ "$(uname -s)" == Linux && "$(uname -m)" == x86_64 ]] || {
     echo 'Linux x86_64 is required.' >&2; exit 2;
 }
@@ -48,13 +73,13 @@ extension_parent="$(dirname -- "$extension_dir")"
 if [[ -z "$model_root" ]]; then
     base_config="$extension_parent/openvino-bridge/bridge_config.json"
     if [[ -f "$base_config" ]]; then
-        model_root="$(python3 - "$base_config" <<'PY'
+        model_root="$(python3 - "$base_config" "${selected_models[@]}" <<'PY'
 import json
 import sys
 from pathlib import Path
 root = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8')).get('model_root', '')
 for candidate in (Path(root), Path(root).parent) if root else ():
-    if (candidate / 'ggml-base.bin').is_file():
+        if all((candidate / name).is_file() for name in sys.argv[2:]):
         print(candidate)
         break
 PY
@@ -63,15 +88,15 @@ PY
 fi
 [[ -n "$model_root" ]] || { echo 'Pass --model-root with the GGML Whisper models.' >&2; exit 2; }
 model_root="$(realpath -m -- "$model_root")"
-[[ -f "$model_root/ggml-base.bin" ]] || { echo 'Missing ggml-base.bin' >&2; exit 2; }
-[[ -f "$model_root/ggml-small.en-tdrz.bin" ]] || {
-    echo 'Missing ggml-small.en-tdrz.bin for optional speaker turns.' >&2; exit 2;
-}
+for selected_model in "${selected_models[@]}"; do
+    [[ -f "$model_root/$selected_model" ]] || { echo "Missing selected Whisper model: $selected_model" >&2; exit 2; }
+done
 if [[ "$runtime_dir" == "$extension_parent" || "$runtime_dir" == "$extension_parent"/* ||
       "$extension_dir" == "$runtime_dir" || "$extension_dir" == "$runtime_dir"/* ]]; then
     echo 'Keep the runtime outside Audacity extensions.' >&2; exit 2;
 fi
 echo "Model root: $model_root"
+echo "Selected Whisper models: ${selected_models[*]}"
 echo "Extension: $extension_dir"
 echo "Runtime: $runtime_dir"
 echo "WeSpeaker model: $speaker_model"
@@ -103,9 +128,18 @@ exec "$python" "$@"
 SH
 chmod 755 "$bridge_python"
 smoke_whisper() {
-    echo 'Checking Whisper model load and CPU inference before installing the extension.'
-    timeout --signal=TERM --kill-after=5s 600s \
-        "$bridge_python" "$source_dir/smoke_whisper_model.py" "$model_root/ggml-base.bin" --inference
+    local name
+    for name in "${selected_models[@]}"; do
+        if [[ "$name" == 'ggml-base.bin' ]]; then
+            echo "Checking Whisper model load and CPU inference: $name"
+            timeout --signal=TERM --kill-after=5s 600s \
+                "$bridge_python" "$source_dir/smoke_whisper_model.py" "$model_root/$name" --inference || return $?
+        else
+            echo "Checking Whisper model load: $name"
+            timeout --signal=TERM --kill-after=5s 120s \
+                "$bridge_python" "$source_dir/smoke_whisper_model.py" "$model_root/$name" || return $?
+        fi
+    done
 }
 set +e
 smoke_whisper
@@ -146,7 +180,9 @@ elif ((smoke_status != 0)); then
     exit 1
 fi
 "$bridge_python" -c 'import _pywhispercpp, numpy, scipy, soundfile, onnxruntime, kaldi_native_fbank; from pywhispercpp import model'
-"$python" "$source_dir/download_wespeaker.py" "$speaker_model"
+if ((speaker_available)); then
+    "$python" "$source_dir/download_wespeaker.py" "$speaker_model"
+fi
 
 job_root="$runtime_dir/work/audacity4-jobs"
 backup_root="$runtime_dir/extension-backups"
@@ -163,13 +199,17 @@ cp -- "$project/ov_bridge.py" "$project/awake_clock.py" \
 cp -- "$project/effects/audio_sr/audio_sr_eta_history.py" "$stage/"
 cp -- "$project/effects/transcription/whisper_worker.py" "$stage/effects/transcription/"
 cp -- "$project/effects/transcription/speaker_matcher.py" "$stage/effects/transcription/"
-"$python" - "$stage/bridge_config.json" "$bridge_python" "$model_root" "$job_root" "$speaker_model" <<'PY'
+"$python" - "$stage/bridge_config.json" "$bridge_python" "$model_root" "$job_root" "$speaker_model" "${selected_models[@]}" <<'PY'
 import json
 import sys
 from pathlib import Path
-target, python, models, jobs, speaker_model = sys.argv[1:]
+target, python, models, jobs, speaker_model = sys.argv[1:6]
+selected_models = sys.argv[6:]
+speaker_available = 'ggml-small.en-tdrz.bin' in selected_models
 config = {"transcription": {"python": python, "model_root": models,
-          "speaker_embedding_model": speaker_model,
+          "model_name": selected_models[0], "available_models": selected_models,
+          "speaker_embedding_model": speaker_model if speaker_available else '',
+          "speaker_turns_available": speaker_available,
           "openvino_gpu": False, "job_root": jobs,
           "prevent_sleep_during_job": True, "max_job_duration_hours": 12}}
 Path(target).write_text(json.dumps(config, indent=2) + '\n', encoding='utf-8')
@@ -187,6 +227,9 @@ if ! mv -- "$stage" "$extension_dir"; then
     exit 1
 fi
 stage=''
-python3 "$source_dir/repair_linux_transcription_registry.py" --extension-dir "$extension_dir"
+standard_extension="$(realpath -m -- "$data_home/Audacity/Audacity4/extensions/openvino-bridge-transcription")"
+if [[ "$extension_dir" == "$standard_extension" ]]; then
+    python3 "$source_dir/repair_linux_transcription_registry.py" --extension-dir "$extension_dir"
+fi
 echo "Installed: $extension_dir"
 echo 'Restart Linux Audacity 4, then select Effect > Extension > OpenVINO Bridge > OpenVINO Whisper Transcription.'

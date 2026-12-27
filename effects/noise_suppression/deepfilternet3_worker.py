@@ -32,8 +32,13 @@ ERB_WIDTHS = (2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
               31, 37, 42, 50, 56, 67)
 
 
-def require_models(model_root: Path) -> Path:
-    folder = model_root / "deepfilternet3"
+MODEL_VARIANTS = ("deepfilternet2", "deepfilternet3")
+
+
+def require_models(model_root: Path, variant: str = "deepfilternet3") -> Path:
+    if variant not in MODEL_VARIANTS:
+        raise ValueError(f"Unsupported DeepFilterNet variant: {variant}")
+    folder = model_root / variant
     for name in ("enc", "erb_dec", "df_dec"):
         for suffix in (".xml", ".bin"):
             if not (folder / (name + suffix)).is_file():
@@ -106,7 +111,7 @@ def features(torch, spectrum):
 
 
 def apply_masks(torch, spectrum, mask, coefficients, post_filter=False,
-                attenuation_db=None):
+                attenuation_db=None, variant="deepfilternet3", alpha=None):
     """ERB mask above 96 bins, complex DF filter below 96 bins."""
     original = spectrum[None, None]
     expanded_mask = torch.repeat_interleave(torch.from_numpy(mask.copy()),
@@ -114,12 +119,23 @@ def apply_masks(torch, spectrum, mask, coefficients, post_filter=False,
     masked = original * expanded_mask
     coefs = torch.from_numpy(coefficients.copy()).reshape(1, HOPS, DF_BINS, 5, 2)
     coefs = torch.view_as_complex(coefs).permute(0, 3, 1, 2)[:, None]
-    padded = torch.cat((torch.zeros_like(original[:, :, :2]), original,
-                        torch.zeros_like(original[:, :, :2])), dim=2)
+    # DeepFilterNet2 filters the ERB-masked spectrum and mixes it with the
+    # masked signal using its learned alpha. DeepFilterNet3 filters the raw
+    # spectrum before replacing its low bins. The two paths are not equivalent.
+    filter_input = masked if variant == "deepfilternet2" else original
+    padded = torch.cat((torch.zeros_like(filter_input[:, :, :2]), filter_input,
+                        torch.zeros_like(filter_input[:, :, :2])), dim=2)
     low = padded.unfold(2, 5, 1)[:, :, :, :DF_BINS]
     filtered = torch.einsum("...tfn,...ntf->...tf", low, coefs)
     enhanced = masked.clone()
-    enhanced[:, :, :, :DF_BINS] = filtered
+    if variant == "deepfilternet2":
+        if alpha is None or alpha.shape != (1, HOPS, 1):
+            raise RuntimeError("DeepFilterNet2 alpha output is missing or malformed")
+        weights = torch.from_numpy(alpha.copy()).reshape(1, 1, HOPS, 1)
+        enhanced[:, :, :, :DF_BINS] = (filtered * weights
+                                      + masked[:, :, :, :DF_BINS] * (1 - weights))
+    else:
+        enhanced[:, :, :, :DF_BINS] = filtered
     if post_filter:
         epsilon = 1e-12
         ratio = (enhanced.abs() / (original.abs() + epsilon)).clamp(epsilon, 1)
@@ -159,11 +175,14 @@ class DF3Model:
         erb_dec.infer({name: outputs[name] for name in ("emb", "e0", "e1", "e2", "e3")})
         df_dec = self.requests["df_dec"]
         df_dec.infer({name: outputs[name] for name in ("emb", "c0")})
-        return erb_dec.get_tensor("m").data.copy(), df_dec.get_tensor("coefs").data.copy()
+        return (erb_dec.get_tensor("m").data.copy(),
+                df_dec.get_tensor("coefs").data.copy(),
+                df_dec.get_output_tensor(1).data.copy())
 
 
 def process_channel(torch, model: DF3Model, input_channel: np.ndarray,
-                    progress=None, post_filter=False, attenuation_db=None):
+                    progress=None, post_filter=False, attenuation_db=None,
+                    variant="deepfilternet3"):
     total = len(input_channel)
     result = np.empty(total, dtype=np.float32)
     bounds = list(segment_bounds(total))
@@ -174,9 +193,9 @@ def process_channel(torch, model: DF3Model, input_channel: np.ndarray,
         if spectrum.shape != (HOPS, FFT // 2 + 1):
             raise RuntimeError("Unexpected DF3 analysis shape")
         erb, spec = features(torch, spectrum)
-        mask, coefficients = model.infer(erb, spec)
+        mask, coefficients, alpha = model.infer(erb, spec)
         enhanced = apply_masks(torch, spectrum, mask, coefficients, post_filter,
-                               attenuation_db)
+                               attenuation_db, variant, alpha)
         output = synthesis(torch, enhanced, CHUNK).numpy()[:count]
         if not np.isfinite(output).all():
             raise RuntimeError("DeepFilterNet3 returned non-finite audio")
@@ -194,13 +213,13 @@ def process_channel(torch, model: DF3Model, input_channel: np.ndarray,
 
 
 def run(source: Path, output: Path, model_root: Path, device: str,
-        post_filter=False, attenuation_db=None):
+        post_filter=False, attenuation_db=None, variant="deepfilternet3"):
     import torch
     import torchaudio.functional
 
     if source.resolve() == output.resolve() or output.exists():
         raise ValueError("Output must be a new file, distinct from input")
-    folder = require_models(model_root)
+    folder = require_models(model_root, variant)
     audio, rate = read_wav_selection(source, 0.0, None, max_seconds=None)
     if not np.isfinite(audio).all():
         raise ValueError("Input contains non-finite audio")
@@ -212,11 +231,11 @@ def run(source: Path, output: Path, model_root: Path, device: str,
         if rate != RATE:
             samples = torchaudio.functional.resample(samples, rate, RATE)
         def progress(done, count):
-            print(f"stage=df3 channel={channel + 1}/{audio.shape[1]} "
+            print(f"stage={variant} channel={channel + 1}/{audio.shape[1]} "
                   f"segment={done}/{count} bridge_progress="
                   f"{(channel + done / count) / audio.shape[1]:.4f}", flush=True)
         clean = process_channel(torch, model, samples.numpy(), progress,
-                                post_filter, attenuation_db)
+                                post_filter, attenuation_db, variant)
         result = torch.from_numpy(clean)
         if rate != RATE:
             result = torchaudio.functional.resample(result, RATE, rate)
@@ -228,6 +247,7 @@ def run(source: Path, output: Path, model_root: Path, device: str,
         raise RuntimeError("Output contains non-finite audio")
     write_float32_wav(output, aligned, rate)
     return {"frames": frames, "rate": rate, "channels": audio.shape[1],
+            "model_variant": variant,
             "device": device, "elapsed_seconds": round(time.monotonic() - started, 3)}
 
 
@@ -237,11 +257,12 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--model-root", type=Path, required=True)
     parser.add_argument("--device", default="CPU")
+    parser.add_argument("--model-variant", choices=MODEL_VARIANTS, default="deepfilternet3")
     parser.add_argument("--post-filter", action="store_true")
     parser.add_argument("--attenuation-db", type=float)
     args = parser.parse_args()
     print(json.dumps(run(args.input, args.output, args.model_root, args.device,
-                         args.post_filter, args.attenuation_db)), flush=True)
+                         args.post_filter, args.attenuation_db, args.model_variant)), flush=True)
 
 
 if __name__ == "__main__":

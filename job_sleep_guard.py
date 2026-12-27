@@ -146,7 +146,7 @@ def hold_job_awake(job_id: str, enabled: bool, max_hours: float,
         else:
             holder = subprocess.Popen(
                 ["systemd-inhibit", "--what=idle", "--mode=block",
-                 "--why=AudioSR job", "bash", "-c", "echo POWER_ACQUIRED; read -r _"],
+                 "--why=AudioSR job", "bash", "-c", "echo POWER_ACQUIRED; read -r _ || true"],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, text=True, bufsize=1)
             ready = queue.Queue(maxsize=1)

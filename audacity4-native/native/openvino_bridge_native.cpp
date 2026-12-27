@@ -317,7 +317,7 @@ std::string resumableJob(const fs::path& fresh, int steps, int tileFrames,
 }
 int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
     if (cancelRequested.load()) return error(result, "AudioSR was cancelled");
-    if (n != 10 && n != 11 && n != 12 && n != 15 && n != 17 && n != 18 && n != 20 && n != 21 && n != 22)
+    if (n != 10 && n != 11 && n != 12 && n != 15 && n != 17 && n != 18 && n != 19 && n != 20 && n != 21 && n != 22)
         return error(result, "Invalid AudioSR run arguments", EXT_STATUS_INVALID_ARGUMENT);
     for (uint32_t i = 0; i < 6; ++i) if (!stringArg(a, n, i)) return error(result, "Invalid path", EXT_STATUS_INVALID_ARGUMENT);
     if (!numberArg(a, n, 6) || !numberArg(a, n, 7) || !numberArg(a, n, 8) || !numberArg(a, n, 9))
@@ -366,14 +366,25 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
         return error(result, "Unexpected transcription arguments", EXT_STATUS_INVALID_ARGUMENT);
     if (n >= 18 && !noise && !music && !whisper && !musicgen)
         return error(result, "Unexpected device override", EXT_STATUS_INVALID_ARGUMENT);
-    if (whisper && ((n != 20 && n != 21) || resume || steps != 1 ||
+    if (whisper && ((n != 20 && n != 21 && n != 22) || resume || steps != 1 ||
                     std::string(a[17].as_string) == "DML" ||
                     !stringArg(a, n, 18) || !numberArg(a, n, 19) ||
                     (a[19].as_number != 0 && a[19].as_number != 1) ||
-                    (n == 21 && (!numberArg(a, n, 20) ||
-                                 (a[20].as_number != 0 && a[20].as_number != 1)))))
+                    (n >= 21 && (!numberArg(a, n, 20) ||
+                                 (a[20].as_number != 0 && a[20].as_number != 1))) ||
+                    (n == 22 && (!stringArg(a, n, 21) ||
+                       (std::string(a[21].as_string) != "ggml-base.bin" &&
+                        std::string(a[21].as_string) != "ggml-small.bin" &&
+                        std::string(a[21].as_string) != "ggml-small.en-tdrz.bin" &&
+                        std::string(a[21].as_string) != "ggml-medium.bin" &&
+                        std::string(a[21].as_string) != "ggml-large-v1.bin" &&
+                        std::string(a[21].as_string) != "ggml-large-v2.bin" &&
+                        std::string(a[21].as_string) != "ggml-large-v3.bin")))))
         return error(result, "Invalid transcription run settings", EXT_STATUS_INVALID_ARGUMENT);
-    if (noise && (n != 18 || resume || steps != 1))
+    if (noise && (n != 19 || resume || steps != 1 || !stringArg(a, n, 18) ||
+                  (std::string(a[18].as_string) != "deepfilternet2" &&
+                   std::string(a[18].as_string) != "deepfilternet3" &&
+                   std::string(a[18].as_string) != "denseunet")))
         return error(result, "Invalid noise suppression run settings", EXT_STATUS_INVALID_ARGUMENT);
     if (music && (n != 18 || resume || steps != 1))
         return error(result, "Invalid music separation run settings", EXT_STATUS_INVALID_ARGUMENT);
@@ -421,13 +432,15 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
         + (n >= 17 ? L" --prevent-sleep-during-job "
              + std::wstring(a[15].as_number == 1 ? L"on" : L"off") : L"")
         + (noise || music || whisper || musicgen ? L" --device " + widen(a[17].as_string) : L"")
+        + (noise ? L" --noise-model " + widen(a[18].as_string) : L"")
         + (musicgen ? L" --prompt " + quote(widen(a[18].as_string))
              + L" --tokens " + std::to_wstring(static_cast<int>(a[19].as_number))
              + L" --top-k " + std::to_wstring(static_cast<int>(a[20].as_number))
              + L" --channels " + std::to_wstring(n == 22 ? static_cast<int>(a[21].as_number) : 1) : L"")
         + (whisper ? L" --speaker-labels " + std::wstring(a[19].as_number == 1 ? L"on" : L"off")
              + L" --speaker-prefix " + quote(widen(a[18].as_string))
-             + L" --match-speakers " + std::wstring(n == 21 && a[20].as_number == 1 ? L"on" : L"off") : L"");
+             + L" --match-speakers " + std::wstring(n >= 21 && a[20].as_number == 1 ? L"on" : L"off")
+             + (n == 22 ? L" --whisper-model " + widen(a[21].as_string) : L"") : L"");
     std::vector<wchar_t> mutableCommand(command.begin(), command.end());
     mutableCommand.push_back(L'\0');
     SECURITY_ATTRIBUTES attributes{};
@@ -518,6 +531,7 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
         words.emplace_back(a[15].as_number == 1 ? "on" : "off");
     }
     if (noise || music || whisper || musicgen) { words.emplace_back("--device"); words.emplace_back(a[17].as_string); }
+    if (noise) { words.emplace_back("--noise-model"); words.emplace_back(a[18].as_string); }
     if (musicgen) {
         words.emplace_back("--prompt"); words.emplace_back(a[18].as_string);
         words.emplace_back("--tokens"); words.emplace_back(std::to_string(static_cast<int>(a[19].as_number)));
@@ -527,7 +541,8 @@ int32_t run(const ext_value* a, uint32_t n, ext_value* result) {
     if (whisper) {
         words.emplace_back("--speaker-labels"); words.emplace_back(a[19].as_number == 1 ? "on" : "off");
         words.emplace_back("--speaker-prefix"); words.emplace_back(a[18].as_string);
-        words.emplace_back("--match-speakers"); words.emplace_back(n == 21 && a[20].as_number == 1 ? "on" : "off");
+        words.emplace_back("--match-speakers"); words.emplace_back(n >= 21 && a[20].as_number == 1 ? "on" : "off");
+        if (n == 22) { words.emplace_back("--whisper-model"); words.emplace_back(a[21].as_string); }
     }
     std::vector<char*> argv;
     for (auto& word : words) argv.push_back(word.data());

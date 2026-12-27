@@ -10,8 +10,6 @@ function validateSettings(settings) {
     const prompt = String(settings.prompt || "").trim();
     if (!prompt || prompt.length > 512 || /[\x00-\x1f]/.test(prompt))
         return "Enter a printable music description of at most 512 characters.";
-    if (!Number.isInteger(Number(settings.duration)) || Number(settings.duration) < 1 || Number(settings.duration) > 300)
-        return "Duration must be 1–300 whole seconds.";
     if (!Number.isInteger(Number(settings.seed)) || Number(settings.seed) < 0 || Number(settings.seed) > 2147483647)
         return "Seed must be a whole number from 0 to 2147483647.";
     if (!isFinite(Number(settings.guidance)) || Number(settings.guidance) <= 1 || Number(settings.guidance) > 10)
@@ -59,9 +57,6 @@ exports.createEffect = function () {
                 { id: "prompt", name: "Music description", type: "string",
                   defaultValue: "Warm ambient piano with gentle drums",
                   description: "Describe the music to generate (up to 512 characters)." },
-                { id: "duration", name: "Duration (seconds)", type: "double",
-                  defaultValue: 5, max: 300, step: 1,
-                  description: "1–300 seconds (5 minutes) at 32 kHz. Long CPU jobs can take many hours." },
                 { id: "channels", name: "Output channels", type: "enum", defaultValue: "1",
                   choices: channelChoices(),
                   description: "Stereo uses the native stereo MusicGen model and separate left/right decoding." },
@@ -100,6 +95,13 @@ exports.createEffect = function () {
                 throw new Error("This GPU backend requires the installed stereo model and DirectML runtime.");
             const edit = Project.beginEdit("OpenVINO Music Generation", session);
             const start = Number(edit.selection.start);
+            // Audacity supplies the generator's built-in Duration control as
+            // the selected time range. Use it instead of adding a second field.
+            const selectedDuration = Number(edit.selection.end) - start;
+            const duration = Math.round(selectedDuration);
+            if (!isFinite(selectedDuration) || Math.abs(selectedDuration - duration) > 0.000001 ||
+                duration < 1 || duration > 300)
+                throw new Error("Duration must be 1–300 whole seconds (up to 5 minutes).");
             const jobDir = invoke(lib, "job_dir", mg.job_root ? [mg.job_root] : []);
             const outputPath = pathJoin(jobDir, "generated.wav");
             const logPath = pathJoin(jobDir, "process-" + Date.now() + ".log");
@@ -112,7 +114,7 @@ exports.createEffect = function () {
                           1, invoke(lib, "safe_threads", []), 7200, 0, "auto", "musicgen",
                           "off", Number(settings.seed), Number(settings.guidance),
                           settings.preventSystemSleep !== false ? 1 : 0, hours, device,
-                          String(settings.prompt).trim(), Number(settings.duration) * 50,
+                          String(settings.prompt).trim(), duration * 50,
                           Number(settings.topK), channels];
             running = true;
             progress = 0.02;
@@ -121,7 +123,7 @@ exports.createEffect = function () {
                 const reader = invoke(lib, "reader_open", [outputPath]);
                 try {
                     const info = JSON.parse(invoke(lib, "reader_info", [reader]));
-                    const expected = Number(settings.duration) * 32000;
+                    const expected = duration * 32000;
                     if (info.channels !== channels || info.rate !== 32000 || info.frames !== expected)
                         throw new Error("Unexpected MusicGen WAV format: " + JSON.stringify(info));
                     const writer = edit.createAudioWriter({ channelCount: channels, sampleRate: 32000 });

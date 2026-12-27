@@ -9,6 +9,12 @@ if [[ "$(uname -s)" != Linux || "$(uname -m)" != x86_64 ]]; then
     exit 2
 fi
 mkdir -p -- "$(dirname -- "$output")"
+if [[ -n "${OPENVINO_BRIDGE_PREBUILT_NATIVE:-}" ]]; then
+    [[ -f "$OPENVINO_BRIDGE_PREBUILT_NATIVE" ]] || { echo 'Missing packaged native library.' >&2; exit 2; }
+    cp -- "$OPENVINO_BRIDGE_PREBUILT_NATIVE" "$output"
+    echo "Using packaged $output"
+    exit 0
+fi
 "${CXX:-c++}" -std=c++17 -O2 -fPIC -shared -pthread -Wall -Wextra \
     -fvisibility=hidden \
     "$source_dir/native/openvino_bridge_native.cpp" \

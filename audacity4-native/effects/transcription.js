@@ -2,6 +2,19 @@ const Project = require("Audacity.Project");
 const Native = require("MuseApi.Native");
 
 const CHUNK = 65536;
+const WHISPER_NAMES = {
+    "ggml-base.bin": "Base", "ggml-small.bin": "Small",
+    "ggml-small.en-tdrz.bin": "Small English (tinydiarize)",
+    "ggml-medium.bin": "Medium", "ggml-large-v1.bin": "Large v1",
+    "ggml-large-v2.bin": "Large v2", "ggml-large-v3.bin": "Large v3"
+};
+function modelChoices(config) {
+    const names = Array.isArray(config.available_models) ? config.available_models :
+        [config.model_name || "ggml-base.bin"];
+    const choices = names.filter(function (name) { return Object.prototype.hasOwnProperty.call(WHISPER_NAMES, name); })
+        .map(function (name) { return { token: name, name: WHISPER_NAMES[name] }; });
+    return choices.length ? choices : [{ token: "ggml-base.bin", name: "Base" }];
+}
 function invoke(lib, name, args) { return lib.dispatch(name, args); }
 function pathJoin(root, name) {
     return root.replace(/[\\/]$/, "") + (root.indexOf("\\") >= 0 ? "\\" : "/") + name;
@@ -19,13 +32,20 @@ exports.createEffect = function () {
     return {
         parameters: function () {
             const choices = [{ token: "CPU", name: "CPU" }];
+            let speakerAvailable = true;
+            let installedModels = modelChoices({});
             try {
                 const native = Native.open("openvino_bridge_native");
-                if (configuration(native).value.transcription.openvino_gpu) {
+                const installed = configuration(native).value.transcription;
+                speakerAvailable = installed.speaker_turns_available !== false;
+                installedModels = modelChoices(installed);
+                if (installed.openvino_gpu) {
                     choices.push({ token: "GPU", name: "Intel GPU" });
                 }
             } catch (_) { /* Installation errors are reported when running. */ }
-            return [
+            const parameters = [
+                { id: "whisperModel", name: "Whisper model", type: "enum",
+                  defaultValue: installedModels[0].token, choices: installedModels },
                 { id: "device", name: "Inference device", type: "enum",
                   defaultValue: "CPU", choices: choices },
                 { id: "speakerLabels", name: "Speaker labels (experimental turns)", type: "bool",
@@ -39,8 +59,14 @@ exports.createEffect = function () {
                 { id: "preventSystemSleep", name: "Prevent system sleep", type: "bool",
                   defaultValue: true, description: "Keep the computer awake while this job runs." }
             ];
+            if (!speakerAvailable) parameters.splice(2, 3);
+            return parameters;
         },
         validate: function (settings) {
+            if ((settings.speakerLabels === true || settings.matchReturningSpeakers === true) &&
+                settings.whisperModel !== "ggml-small.en-tdrz.bin") {
+                return "Speaker labels require the Small English (tinydiarize) model.";
+            }
             const prefix = String(settings.speakerPrefix || "Speaker").trim();
             if (prefix.length > 48 || /[\x00-\x1f]/.test(prefix)) {
                 return "Speaker name prefix must be at most 48 printable characters.";
@@ -54,7 +80,19 @@ exports.createEffect = function () {
             const root = installed.root;
             const ts = installed.value.transcription || {};
             const device = settings.device || "CPU";
+            const selectedModel = settings.whisperModel || ts.model_name || "ggml-base.bin";
             if (!ts.python || !ts.model_root) throw new Error("Whisper runtime or model is not configured.");
+            if (!modelChoices(ts).some(function (choice) { return choice.token === selectedModel; })) {
+                throw new Error("Choose an installed Whisper model.");
+            }
+            if ((settings.speakerLabels === true || settings.matchReturningSpeakers === true) &&
+                selectedModel !== "ggml-small.en-tdrz.bin") {
+                throw new Error("Speaker labels require Small English (tinydiarize).");
+            }
+            if (ts.speaker_turns_available === false &&
+                (settings.speakerLabels === true || settings.matchReturningSpeakers === true)) {
+                throw new Error("Install the Whisper speaker-turn model to enable speaker labels.");
+            }
             if (settings.matchReturningSpeakers === true && !ts.speaker_embedding_model) {
                 throw new Error("The speaker matching model is not installed.");
             }
@@ -109,7 +147,7 @@ exports.createEffect = function () {
                           settings.preventSystemSleep !== false ? 1 : 0, hours, device,
                           String(settings.speakerPrefix || "Speaker"),
                           settings.speakerLabels === true ? 1 : 0,
-                          settings.matchReturningSpeakers === true ? 1 : 0];
+                          settings.matchReturningSpeakers === true ? 1 : 0, selectedModel];
             running = true;
             return lib.dispatchWorker("run", args).then(function () {
                 running = false;

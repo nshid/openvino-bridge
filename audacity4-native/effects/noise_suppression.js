@@ -15,10 +15,26 @@ exports.createEffect = function () {
     let progress = 0.08;
     return {
         parameters: function () {
+            let models = ["deepfilternet3"];
+            try {
+                const native = Native.open("openvino_bridge_native");
+                const root = invoke(native, "bundle_root", []);
+                const config = JSON.parse(invoke(native, "read_text", [pathJoin(root, "bridge_config.json")]));
+                const installed = config.noise_suppression || {};
+                if (Array.isArray(installed.available_models) && installed.available_models.length)
+                    models = installed.available_models;
+            } catch (_) { /* The process reports a missing installation. */ }
+            const names = { deepfilternet3: "DeepFilterNet3", deepfilternet2: "DeepFilterNet2",
+                            denseunet: "DenseUNet (legacy)" };
+            const modelChoices = models.filter(function (model) { return !!names[model]; })
+                .map(function (model) { return { token: model, name: names[model] }; });
             return [
                 { id: "device", name: "OpenVINO device", type: "enum", defaultValue: "CPU",
                   choices: [{ token: "CPU", name: "CPU" }, { token: "GPU", name: "Intel GPU" }],
                   description: "Choose an installed OpenVINO device." },
+                { id: "noiseModel", name: "Noise suppression model", type: "enum",
+                  defaultValue: modelChoices[0] ? modelChoices[0].token : "deepfilternet3",
+                  choices: modelChoices, description: "Choose an installed model." },
                 { id: "preventSystemSleep", name: "Prevent system sleep", type: "bool",
                   defaultValue: true, description: "Keep the computer awake while this job runs." }
             ];
@@ -83,10 +99,14 @@ exports.createEffect = function () {
             if (device !== "CPU" && device !== "GPU") {
                 throw new Error("Choose CPU or Intel GPU for noise suppression.");
             }
+            const noiseModel = settings.noiseModel || "deepfilternet3";
+            const available = Array.isArray(ns.available_models) && ns.available_models.length
+                ? ns.available_models : ["deepfilternet3"];
+            if (available.indexOf(noiseModel) < 0) throw new Error("Selected noise model is not installed.");
             const args = [python, pathJoin(root, "ov_bridge.py"), configPath,
                           inputPath, outputPath, logPath, 1, invoke(lib, "safe_threads", []),
                           7200, 0, "auto", "noise", "off", 0, 1,
-                          settings.preventSystemSleep !== false ? 1 : 0, hours, device];
+                          settings.preventSystemSleep !== false ? 1 : 0, hours, device, noiseModel];
             running = true;
             return lib.dispatchWorker("run", args).then(function () {
                 running = false;

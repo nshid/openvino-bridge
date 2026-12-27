@@ -1,0 +1,7 @@
+pywhispercpp 1.5.1 Windows x86_64 wheel
+Source: https://pypi.org/project/pywhispercpp/1.5.1/
+Built from source with GGML_NATIVE=OFF and AVX2/FMA/F16C disabled so the
+Audacity 4 bridge can load Whisper on older x86_64 CPUs.
+SHA-256: 8051258be9644d5985fbd5bbbf032c43d228a8715ecf2dee6cef4d300e45c949
+The upstream license text is included in the wheel at
+pywhispercpp-1.5.1.dist-info/licenses/LICENSE.

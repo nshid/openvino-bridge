@@ -62,7 +62,7 @@ if ($AmdGpu -eq 'Enable' -and (-not $stereoEnabled -or -not $gpuModelReady)) {
     throw 'AMD GPU requires enabled stereo and a validated INT8 ONNX decoder with external data.'
 }
 $gpuEnabled = $stereoEnabled -and $gpuModelReady -and $AmdGpu -ne 'Disable'
-$canBuild = [bool](Get-Command cl.exe -ErrorAction SilentlyContinue)
+$canBuild = [bool](Get-Command cl.exe -ErrorAction SilentlyContinue) -or [bool]$env:OPENVINO_BRIDGE_PREBUILT_NATIVE
 $headerReady = $false
 foreach ($dir in ($env:INCLUDE -split ';')) {
     if ($dir -and (Test-Path -LiteralPath (Join-Path $dir.Trim('"') 'windows.h') -PathType Leaf)) {
@@ -79,7 +79,8 @@ Write-Host "Native stereo models ready: $stereoReady"
 Write-Host "Stereo option: $Stereo; enabled in MusicGen: $stereoEnabled"
 Write-Host "AMD GPU option: $AmdGpu; decoder ready: $gpuModelReady; enabled: $gpuEnabled"
 Write-Host "Intel GPU option: $IntelGpu"
-Write-Host "MSVC, Windows SDK, and x64 target ready: $($canBuild -and $headerReady -and $archReady)"
+Write-Host "Native build or packaged DLL ready: $(($canBuild -and $headerReady -and $archReady) -or [bool]$env:OPENVINO_BRIDGE_PREBUILT_NATIVE)"
+if (-not $modelReady) { throw 'Pass -ModelRoot to the directory with the MusicGen XML and binary models.' }
 if ($CheckOnly) {
     $intelGpuProbe = ''
     if ($IntelGpu -ne 'Disable' -and (Test-Path -LiteralPath $Python -PathType Leaf)) {
@@ -89,8 +90,10 @@ if ($CheckOnly) {
         } catch { $intelGpuProbe = '' }
     }
     Write-Host "Intel OpenVINO GPU device: $(if ($intelGpuProbe) { $intelGpuProbe } else { 'none detected' })"
+    # The bundle preflight runs before this effect's Python environment exists.
+    # Check the requested GPU again after installing the compatible runtime.
     if ($IntelGpu -eq 'Enable' -and -not $intelGpuProbe) {
-        throw 'Intel GPU was selected, but OpenVINO cannot see an Intel GPU.'
+        Write-Host 'Intel GPU runtime validation will run after its Python environment is installed.'
     }
     return
 }
@@ -98,26 +101,45 @@ if (Get-Process -Name Audacity4 -ErrorAction SilentlyContinue) {
     throw 'Close Audacity 4 before installing MusicGen.'
 }
 if (-not $modelReady) { throw 'Pass -ModelRoot to the directory with the MusicGen XML and binary models.' }
-if (-not $canBuild -or -not $headerReady -or -not $archReady) {
+if (-not $env:OPENVINO_BRIDGE_PREBUILT_NATIVE -and (-not $canBuild -or -not $headerReady -or -not $archReady)) {
     throw 'Open an x64 Visual Studio Developer PowerShell with the Windows SDK, then rerun.'
 }
 & (Join-Path $PSScriptRoot 'build.ps1') -OutputPath $nativeDll
-if ($LASTEXITCODE -ne 0) { throw 'MusicGen native build failed.' }
+if (-not $?) { throw 'MusicGen native build failed.' }
 if (-not (Test-Path -LiteralPath $Python -PathType Leaf)) {
-    & py.exe -3.12 -m venv (Split-Path -Parent (Split-Path -Parent $Python))
-    if ($LASTEXITCODE -ne 0) { throw 'Could not create the MusicGen Python environment.' }
+    & (Join-Path $PSScriptRoot 'package\create_windows_venv.ps1') -BasePython $env:OPENVINO_BRIDGE_BOOTSTRAP_PYTHON -Target (Split-Path -Parent (Split-Path -Parent $Python))
 }
-& $Python -m pip install 'openvino==2026.4.1' 'openvino-tokenizers==2026.4.1.0' 'numpy>=1.26,<3'
-if ($LASTEXITCODE -ne 0) { throw 'Could not install the version-matched MusicGen runtime.' }
+function Invoke-MusicGenPip {
+    param([string[]]$PipArguments)
+    $previousErrorAction = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        & $Python -m pip @PipArguments 2>&1 | ForEach-Object { Write-Host ([string]$_) }
+        $pipExit = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorAction
+    }
+    if ($pipExit -ne 0) { throw "MusicGen pip command failed (exit $pipExit)." }
+}
+$intelAdapterPresent = $false
+try {
+    $intelAdapterPresent = [bool](Get-CimInstance Win32_VideoController -ErrorAction Stop |
+        Where-Object { $_.Name -match 'Intel' } | Select-Object -First 1)
+} catch { $intelAdapterPresent = $false }
+$intelRuntime = $IntelGpu -eq 'Enable' -or ($IntelGpu -eq 'Auto' -and $intelAdapterPresent)
+$openvinoVersion = if ($intelRuntime) { '2024.6.0' } else { '2026.4.1' }
+$tokenizerVersion = if ($intelRuntime) { '2024.6.0.0' } else { '2026.4.1.0' }
+$numpyRequirement = if ($intelRuntime) { 'numpy==1.26.4' } else { 'numpy>=1.26,<3' }
+Write-Host "MusicGen OpenVINO runtime: $openvinoVersion (Intel GPU compatibility: $intelRuntime)"
+Invoke-MusicGenPip -PipArguments @('install', "openvino==$openvinoVersion", "openvino-tokenizers==$tokenizerVersion", $numpyRequirement)
 if ($gpuEnabled) {
-    & $Python -m pip install 'onnxruntime-directml==1.24.4'
-    if ($LASTEXITCODE -ne 0) { throw 'Could not install the DirectML MusicGen runtime.' }
+    Invoke-MusicGenPip -PipArguments @('install', 'onnxruntime-directml==1.24.4')
     & $Python -c 'import onnxruntime as ort; assert "DmlExecutionProvider" in ort.get_available_providers()'
     if ($LASTEXITCODE -ne 0) { throw 'DirectML provider is unavailable in MusicGen Python.' }
 }
 $ovVersion = & $Python -c 'import openvino as ov, openvino_tokenizers; print(ov.__version__)'
-if ($LASTEXITCODE -ne 0 -or $ovVersion -notlike '2026.4.1*') {
-    throw 'MusicGen requires OpenVINO 2026.4.1 and its matching tokenizer extension.'
+if ($LASTEXITCODE -ne 0 -or $ovVersion -notlike "$openvinoVersion*") {
+    throw "MusicGen requires OpenVINO $openvinoVersion and its matching tokenizer extension."
 }
 $openvinoGpuDevice = & $Python (Join-Path $PSScriptRoot 'probe_musicgen_openvino_gpu.py') --device
 if ($LASTEXITCODE -ne 0) {

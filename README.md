@@ -21,6 +21,7 @@ testing. The project is not affiliated with Audacity, Intel, or AudioSR.
 - [Validation and limitations](#validation-and-limitations)
 - [Release readiness](#release-readiness)
 - [Source release candidate](#source-release-candidate)
+- [Installer prerelease](#installer-prerelease)
 - [Documentation and development](#documentation-and-development)
 - [Support the project](#support-the-project)
 - [License](#license)
@@ -32,24 +33,31 @@ testing. The project is not affiliated with Audacity, Intel, or AudioSR.
 | --- | --- | --- | --- | --- | --- |
 | AudioSR Basic | Audacity 4 adapter working | Audacity 4 source build working; WSL 2 DirectML full-song CLI tested | CPU route available; full-song CPU test pending | DirectML on Windows and WSL 2; RX 550 tested | OpenVINO GPU route available |
 | AudioSR Speech | Audacity 4 adapter available | OpenVINO CPU source build available | CPU route available; validation pending | GPU route not validated | OpenVINO GPU route available |
-| DeepFilterNet3 noise suppression | Short Audacity 4 CPU job completed; output passed listening review | WSL 2 Audacity 4 CPU job completed; short output passed listening review | AMD A6-5400K CPU job completed under WSL 2 | AMD GPU route unavailable through OpenVINO | OpenVINO GPU route implemented; hardware validation pending |
+| DeepFilterNet3 noise suppression | Short Audacity 4 CPU job completed; output passed listening review | WSL 2 Audacity 4 CPU job completed; short output passed listening review | AMD A6-5400K CPU job completed under WSL 2 | AMD GPU route unavailable through OpenVINO | Audacity 3's OpenVINO 2024.6.0 compiled all three stages on HD Graphics 620, but a four-second GPU worker job exceeded 240 seconds; CPU finished in eight seconds. Use CPU on that GPU |
 | HTDemucs music separation | Short Audacity 4 AMD GPU job added four stems; RX 550 DirectML full-song standalone test passed | WSL 2 Audacity 4 CPU job completed; Windows DirectML handoff available for AMD GPU trial | ONNX CPU two-window four-stem output validated on Windows and WSL 2 | Windows RX 550 Audacity 4 short job passed; WSL 2 AMD GPU GUI test pending | OpenVINO GPU choice wired when models and runtime are installed; Audacity 4 Intel hardware validation pending |
 | Whisper transcription | CPU transcription, timed labels, and returning-speaker matching tested in Audacity 4 | CPU transcription and returning-speaker matching tested in Ubuntu WSL 2 Audacity 4 | Tested on an AMD CPU under WSL 2 | No GPU route validated | OpenVINO GPU binding pending |
-| Music generation | Five-minute mono CPU output reviewed; 60-second stereo AMD GPU Audacity 4 job passed listening review | Ubuntu WSL 2 CPU tests and a 60-second stereo AMD GPU Audacity 4 job completed; final GPU WAV matched Windows byte for byte; native Linux GPU pending | CPU route accepts up to five minutes | Stereo DirectML route tested in Windows and WSL 2; the WSL job took about three times as long on the tested system | OpenVINO GPU decoder route wired when an Intel GPU is detected; Audacity 4 hardware validation pending |
+| Music generation | Five-minute mono CPU output reviewed; 60-second stereo AMD GPU Audacity 4 job passed listening review | Ubuntu WSL 2 CPU tests and a 60-second stereo AMD GPU Audacity 4 job completed; final GPU WAV matched Windows byte for byte; native Linux GPU pending | CPU route accepts up to five minutes | Stereo DirectML route tested in Windows and WSL 2; the WSL job took about three times as long on the tested system | One-second mono plus one- and five-second stereo GPU worker jobs completed from the RC60 packaged bridge on HD Graphics 620 with OpenVINO 2024.6.0; the 2026.4.1 runtime failed decoder shape inference on that GPU. Intel GUI and listening checks remain |
 
 On WSL 2, AudioSR Basic uses PyTorch with DirectML on the tested AMD GPU; the
 Windows bridge uses compiled DirectML models. WSL 2 reaches the Windows GPU
 driver through DirectML; this does **not** establish AMD GPU support on native
-Linux. OpenVINO already supports Intel GPUs; the bridge exposes its GPU device
-route. An optional bridge check on Intel GPU hardware can be done later. Other
+Linux. OpenVINO detects Intel GPUs, but model support depends on the GPU, model,
+and runtime version. On HD Graphics 620, AudioSR Basic completed one GPU model
+inference; with the Audacity 3 OpenVINO 2024.6.0 runtime, DeepFilterNet3
+compiled but exceeded the bounded worker runtime, while MusicGen completed a
+short GPU worker job. Other
 device and precision combinations are described in the
 [Linux development notes](docs/linux.md).
 
 ## Installation
 
-No release installer is published yet. Install
-[Audacity 4](https://www.audacityteam.org/download/) first. Development bundle
-entry points install the selected effects into an existing AudioSR bridge:
+Install [Audacity 4](https://www.audacityteam.org/download/) first. The
+[installer prerelease](https://github.com/nshid/openvino-bridge/releases/tag/v0.1.0-rc63)
+offers a Windows x64 setup EXE and Linux x86_64 DEB, RPM, and portable archive.
+It downloads selected models and Python dependencies during setup; the small
+installer files are not offline bundles. See the
+[installer release notes](docs/installer_release_notes.md) for tested systems,
+prerequisites, and limits. Development bundle entry points are also available:
 
 - **Windows:** Run `audacity4-native/install_bridge.ps1 -CheckOnly` from an x64
   Visual Studio Developer PowerShell, then run it without `-CheckOnly`. The
@@ -151,19 +159,33 @@ source before using it in a final master.
 
 ## Release readiness
 
-This project has completed selected Audacity 4 effect runs on Windows and
-Ubuntu under WSL 2. A source release candidate records that tested work.
-The installers are separate candidates with their own validation gates.
+The RC63 installers have passed representative installation and short-job
+checks. Hardware and model combinations beyond the tested routes remain
+candidate features; see the release notes before choosing them.
 
 | Deliverable | Current evidence | Remaining check |
 | --- | --- | --- |
-| Source release candidate | Audacity 4 effects ran on Windows and Ubuntu under WSL 2 using development setup scripts and external model files. | Test installation from the tagged source archive on another Windows 11 system and native Linux. |
-| Windows EXE setup | Installer logic passed isolated success, failure, and cancellation simulations on Windows 11. | Complete a real Audacity 4.04 install, selected model downloads, effect jobs, upgrade, and uninstall on the target system. |
-| Linux DEB/RPM setup | Development installation and WSL 2 effect runs passed; package candidates were built. | Complete native DEB and RPM installation, upgrade, effect jobs, and removal. |
-| GPU coverage | AMD DirectML routes were tested on Windows and WSL 2 for specific effects. | Validate Intel GPU and native Linux GPU routes on their target hardware. |
+| Source release candidate | Audacity 4 effects ran on Windows and Ubuntu under WSL 2 using development setup scripts and external models. | Source archive setup on more systems. |
+| Windows EXE setup | RC61 noise-only install and uninstall passed in Windows 10; RC63 MusicGen installed on Windows 11 with an Intel GPU and produced a one-second mono GPU WAV. Installer success, failure, and cancel rollback simulations passed. | Broader GUI and optional-model coverage; code signing. |
+| Linux DEB/RPM setup | RC61 DEB installed on Ubuntu 24.04; portable setup produced a four-second Audacity 4 GUI noise output. RC61 RPM installed, ran a short CPU noise job, and uninstalled on Fedora 45. RC63 packages rebuilt from the same Linux setup code. | More distribution and native GPU hardware checks. |
+| Optional models | DeepFilterNet2 and DenseUNet passed short Windows/Linux CPU comparisons. Whisper Small, Small English, Medium, and Large v1–v3 passed worker inference checks; MusicGen Small mono/stereo has targeted tests. | Run Audacity 4 GUI jobs for selected optional variants. |
+| GPU coverage | AMD DirectML routes were tested on Windows and WSL 2 for specific effects. Intel HD Graphics 620 completed an AudioSR Basic GPU model inference and short mono and stereo MusicGen GPU worker jobs from the RC60 packaged extension with OpenVINO 2024.6.0. Its five-second stereo MusicGen Audacity 4 GUI job passed listening review. DeepFilterNet3 compiled on that runtime but timed out during its short GPU job. | Check other Intel effect routes and native Linux GPU routes. Virtual machines without GPU access cannot establish this. |
+| macOS | Audacity 4.0.2 universal runs on Apple Silicon and creates an extension directory; the bridge native ABI compiles as an arm64 dynamic library. | Build and validate a macOS setup and run an effect in the Audacity GUI before offering a macOS installer. |
 
-The [public readiness checklist](docs/public_readiness.md) tracks the release
-gates. A source archive does not include model weights or a packaged installer.
+The [installer validation matrix](docs/installer_e2e_validation.md) and
+[public readiness checklist](docs/public_readiness.md) track the release gates.
+A source archive does not include model weights or a packaged installer.
+
+## Installer prerelease
+
+The [RC63 installer release](https://github.com/nshid/openvino-bridge/releases/tag/v0.1.0-rc63)
+contains the Windows setup EXE and Linux DEB, RPM, and portable archive.
+The Windows EXE is unsigned. Models and Python packages download during
+setup, so allow enough disk space and a stable connection. The tested
+Intel GPU MusicGen route uses OpenVINO 2024.6.0 on HD Graphics 620;
+native Linux AMD GPU support has not been established by WSL 2 tests.
+macOS has no installer in this release. Read the
+[release notes](docs/installer_release_notes.md) for the exact test matrix.
 
 ## Source release candidate
 
@@ -181,7 +203,7 @@ live in `experiments/`. Workstation-specific scripts and job data are excluded
 from Git. See [effect status](docs/effects.md),
 [contributing](CONTRIBUTING.md), and the
 [public readiness checklist](docs/public_readiness.md). The wiki Home source is
-in `docs/Home.md`; a GitHub wiki will follow when the repository becomes public.
+in `docs/Home.md` and is published in the GitHub wiki.
 
 ## Support the project
 

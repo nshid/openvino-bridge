@@ -87,7 +87,7 @@ def read_wav_selection(source: Path, start_seconds: float,
     return values.reshape(count, channels), rate
 
 
-def process_patches(samples: np.ndarray, session) -> np.ndarray:
+def process_patches(samples: np.ndarray, session, progress=None) -> np.ndarray:
     """Feed one persistent state chain, padding enough patches for model delay."""
     if samples.ndim != 1 or not np.isfinite(samples).all():
         raise ValueError("Expected finite mono samples")
@@ -106,7 +106,11 @@ def process_patches(samples: np.ndarray, session) -> np.ndarray:
         if output.size != patch or not np.isfinite(output).all():
             raise RuntimeError("DenseUNet returned invalid output")
         result[start:start + patch] = output
-    return result[:len(samples)]
+        if progress is not None and (index + 1 == count or (index + 1) % 500 == 0):
+            progress(index + 1, count)
+    # The model's output is delayed relative to its input. The extra padded
+    # patches above flush the tail so the returned audio keeps its alignment.
+    return result[delay:delay + len(samples)]
 
 
 def write_pcm24_wav(output: Path, audio: np.ndarray, rate: int) -> None:
@@ -162,7 +166,8 @@ class DenseUnetSession:
 
 
 def run(source: Path, output: Path, model_root: Path, device: str,
-        start_seconds: float = 0.0, duration_seconds: float | None = None) -> dict:
+        start_seconds: float = 0.0, duration_seconds: float | None = None,
+        max_seconds: float | None = 5) -> dict:
     import torch
     import torchaudio.functional
 
@@ -172,7 +177,8 @@ def run(source: Path, output: Path, model_root: Path, device: str,
     if not model_path.is_file():
         raise FileNotFoundError(model_path)
     start = time.monotonic()
-    audio, rate = read_wav_selection(source, start_seconds, duration_seconds)
+    audio, rate = read_wav_selection(source, start_seconds, duration_seconds,
+                                     max_seconds=max_seconds)
     if audio.shape[1] not in (1, 2) or not np.isfinite(audio).all():
         raise ValueError("Pilot requires finite mono or stereo audio")
     import openvino as ov
@@ -187,7 +193,11 @@ def run(source: Path, output: Path, model_root: Path, device: str,
             torch.from_numpy(original.copy()), rate, MODEL_RATE).numpy()
         session = DenseUnetSession(compiled)
         model_delays.append(session.delay)
-        processed = process_patches(at_model_rate, session)
+        def progress(done, count):
+            overall = (channel + done / count) / audio.shape[1]
+            print(f"stage=denseunet channel={channel + 1}/{audio.shape[1]} "
+                  f"patch={done}/{count} bridge_progress={overall:.4f}", flush=True)
+        processed = process_patches(at_model_rate, session, progress)
         back = torchaudio.functional.resample(
             torch.from_numpy(processed), MODEL_RATE, rate).numpy()
         channels.append(np.pad(back[:len(original)],
@@ -207,7 +217,7 @@ def run(source: Path, output: Path, model_root: Path, device: str,
                 max(output_rms, 1e-12) / max(input_rms, 1e-12)), 3),
             "wall_seconds": round(time.monotonic() - start, 3),
             "output": str(output),
-            "audacity4_adapter_implemented": False}
+            "audacity4_adapter_implemented": max_seconds is None}
 
 
 def main() -> None:
