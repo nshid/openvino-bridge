@@ -414,3 +414,18 @@ RC63 repaired the portable Python virtual-environment prerequisite check that
 blocked RC61/RC62 on the Intel test system. The test VMs and temporary system
 awake request were removed after validation. See the
 [installer release notes](installer_release_notes.md) for scope and limitations.
+
+## Post-RC63 Intel AudioSR source check
+
+On Windows 11 x64 with Intel HD Graphics 620, the RC63 AudioSR Basic setup
+preflight and installation passed using existing model assets. Audacity 4
+displayed the OpenVINO Super Resolution menu entry after installation.
+OpenVINO 2026.5.1 detected the GPU. The GPU inference below was a worker job
+with temporary configuration, not a GUI job. The unmodified RC63 runner sent `NUM_STREAMS=1`
+to the GPU plugin, which rejected it and caused CPU fallback. A source change
+keeps that property on CPU and uses the GPU plugin default. With that change,
+a one-second mono, one-step worker job compiled the conditioner, diffusion
+model, post-quantization convolution, decoder, and vocoder on GPU. It wrote a
+one-second, 48 kHz float32 mono WAV with a nonzero finite peak, then released
+the Windows system-sleep request. A regression test checks the per-device
+compile properties. This source change is **not in the RC63 installer**.

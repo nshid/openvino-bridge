@@ -235,8 +235,11 @@ def _compile(core: ov.Core, path: Path, device: str, threads: int,
         # Ensure all rewritten primitive nodes have valid inferred shapes and
         # types before handing the graph to the CPU plugin.
         model.validate_nodes_and_infer_types()
-    config = {ov.properties.num_streams(): 1}
-    if device == "CPU":
+    config = {}
+    # Some Intel GPU plugins reject NUM_STREAMS=1. Let the GPU choose its
+    # default, while keeping the validated single-stream CPU setting.
+    if device.upper().startswith("CPU"):
+        config[ov.properties.num_streams()] = 1
         config[ov.properties.inference_num_threads()] = threads
     if name == "conditioner" and cache_dir is not None and device == "CPU":
         try:
@@ -383,7 +386,8 @@ class LazyModelSet:
             path = self.paths[name]
             if not path.is_file():
                 raise FileNotFoundError(f"Required AudioSR model is missing: {path}")
-            print(f"compiling {name} on demand (threads={self.threads}, streams=1)...", flush=True)
+            streams = "1" if self.device.upper().startswith("CPU") else "device-default"
+            print(f"compiling {name} on demand (threads={self.threads}, streams={streams})...", flush=True)
             compile_started = time.perf_counter()
             compiled = compile_with_cpu_fallback(
                 lambda target: _compile(
@@ -493,7 +497,8 @@ def compile_models(model_root: Path, device: str, threads: int, low_memory: bool
             continue
         if not path.is_file():
             raise FileNotFoundError(f"Required AudioSR model is missing: {path}")
-        print(f"compiling {name} (CPU threads/model={threads}, streams=1)...", flush=True)
+        streams = "1" if device.upper().startswith("CPU") else "device-default"
+        print(f"compiling {name} (CPU threads/model={threads}, streams={streams})...", flush=True)
         compiled[name] = compile_with_cpu_fallback(
             lambda target: _compile(
                 core, path, target, threads, lower_groupnorm=(name == "ddpm"),
@@ -1302,7 +1307,7 @@ def enhance_chunk(wav: torch.Tensor, models, mel_basis: torch.Tensor,
                 conditioner_model,
                 lowpass_mel.numpy()[None].astype(np.float32, copy=False),
             )
-            print(f"stage=conditioner-inference-complete backend=openvino-cpu "
+            print(f"stage=conditioner-inference-complete backend=openvino "
                   f"seconds={time.perf_counter() - conditioner_infer_started:.2f}", flush=True)
             _release_model(models, "conditioner")
         cond = torch.from_numpy(cond_array.copy()).float()
@@ -2324,7 +2329,8 @@ def main():
     models = None
     if len(bypass_decisions) < len(starts):
         mel_basis = load_mel_basis(args.models)
-        print(f"stage=prepare-models device={args.device} threads={args.threads} streams=1 "
+        streams = "1" if args.device.upper().startswith("CPU") else "device-default"
+        print(f"stage=prepare-models device={args.device} threads={args.threads} streams={streams} "
               f"low_memory={args.low_memory}", flush=True)
         cache_dir = args.window_validation_report.parent / "compiled-model-cache"
         models = compile_models(args.models, args.device, args.threads, args.low_memory,

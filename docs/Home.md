@@ -36,7 +36,10 @@ checks passed on Windows 10/11, Ubuntu 24.04, and Fedora 45. Models and Python
 dependencies download during setup. Native Linux GPU routes and optional
 models beyond the tested combinations still need broader validation. Read the
 [release notes](https://github.com/nshid/openvino-bridge/blob/main/docs/installer_release_notes.md)
-before installing. macOS is not packaged in this release.
+before installing. RC63's AudioSR Intel GPU route can fall back to CPU on
+HD Graphics 620; a source fix passed a one-second GPU worker check after that
+release and awaits a new installer candidate. macOS is not packaged in this
+release.
 
 ## Support
 

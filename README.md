@@ -31,8 +31,8 @@ testing. The project is not affiliated with Audacity, Intel, or AudioSR.
 
 | Effect | Windows | Linux | AMD CPU | AMD GPU | Intel GPU |
 | --- | --- | --- | --- | --- | --- |
-| AudioSR Basic | Audacity 4 adapter working | Audacity 4 source build working; WSL 2 DirectML full-song CLI tested | CPU route available; full-song CPU test pending | DirectML on Windows and WSL 2; RX 550 tested | OpenVINO GPU route available |
-| AudioSR Speech | Audacity 4 adapter available | OpenVINO CPU source build available | CPU route available; validation pending | GPU route not validated | OpenVINO GPU route available |
+| AudioSR Basic | Audacity 4 adapter working | Audacity 4 source build working; WSL 2 DirectML full-song CLI tested | CPU route available; full-song CPU test pending | DirectML on Windows and WSL 2; RX 550 tested | A one-second worker job completed on HD Graphics 620 with OpenVINO 2026.5.1 after a source fix; the RC63 installer does not include that fix or expose an Intel GPU choice in the effect dialog |
+| AudioSR Speech | Audacity 4 adapter available | OpenVINO CPU source build available | CPU route available; validation pending | GPU route not validated | This bridge currently runs the Speech model on CPU; Intel GPU Speech inference is not validated |
 | DeepFilterNet3 noise suppression | Short Audacity 4 CPU job completed; output passed listening review | WSL 2 Audacity 4 CPU job completed; short output passed listening review | AMD A6-5400K CPU job completed under WSL 2 | AMD GPU route unavailable through OpenVINO | Audacity 3's OpenVINO 2024.6.0 compiled all three stages on HD Graphics 620, but a four-second GPU worker job exceeded 240 seconds; CPU finished in eight seconds. Use CPU on that GPU |
 | HTDemucs music separation | Short Audacity 4 AMD GPU job added four stems; RX 550 DirectML full-song standalone test passed | WSL 2 Audacity 4 CPU job completed; Windows DirectML handoff available for AMD GPU trial | ONNX CPU two-window four-stem output validated on Windows and WSL 2 | Windows RX 550 Audacity 4 short job passed; WSL 2 AMD GPU GUI test pending | OpenVINO GPU choice wired when models and runtime are installed; Audacity 4 Intel hardware validation pending |
 | Whisper transcription | CPU transcription, timed labels, and returning-speaker matching tested in Audacity 4 | CPU transcription and returning-speaker matching tested in Ubuntu WSL 2 Audacity 4 | Tested on an AMD CPU under WSL 2 | No GPU route validated | OpenVINO GPU binding pending |
@@ -42,8 +42,9 @@ On WSL 2, AudioSR Basic uses PyTorch with DirectML on the tested AMD GPU; the
 Windows bridge uses compiled DirectML models. WSL 2 reaches the Windows GPU
 driver through DirectML; this does **not** establish AMD GPU support on native
 Linux. OpenVINO detects Intel GPUs, but model support depends on the GPU, model,
-and runtime version. On HD Graphics 620, AudioSR Basic completed one GPU model
-inference; with the Audacity 3 OpenVINO 2024.6.0 runtime, DeepFilterNet3
+and runtime version. On HD Graphics 620, AudioSR Basic completed a one-second
+GPU worker job with the post-RC63 source fix; with the Audacity 3 OpenVINO
+2024.6.0 runtime, DeepFilterNet3
 compiled but exceeded the bounded worker runtime, while MusicGen completed a
 short GPU worker job. Other
 device and precision combinations are described in the

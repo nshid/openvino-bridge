@@ -53,6 +53,10 @@ removed after validation.
   2026.4.1 decoder failed shape inference on that GPU. DeepFilterNet3 GPU
   compilation succeeded there, but its short job exceeded the bounded test
   time; use CPU for noise suppression on that device.
+- On Intel HD Graphics 620, the RC63 AudioSR GPU runner can fall back to CPU
+  because its `NUM_STREAMS=1` setting is rejected by OpenVINO 2026.5.1. A
+  post-release source fix passed a one-second GPU worker check, but is not
+  included in this installer.
 - This release has no macOS installer. The bridge's macOS ABI build is still
   experimental.
 

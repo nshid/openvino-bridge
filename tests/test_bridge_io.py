@@ -224,6 +224,30 @@ class ResumeTests(unittest.TestCase):
                             frames=512, name="ddpm")
             self.assertEqual(core.model.shape["x_noisy"], [1, 16, 64, 32])
 
+    def test_gpu_compile_omits_cpu_stream_and_thread_properties(self):
+        class FakeCore:
+            def read_model(self, _path):
+                return object()
+
+            def compile_model(self, _model, device, config):
+                self.device = device
+                self.config = config
+                return object()
+
+        properties = types.SimpleNamespace(inference_num_threads=lambda: "threads",
+                                           num_streams=lambda: "streams")
+        with patch.object(runner.ov, "properties", properties, create=True):
+            core = FakeCore()
+            runner._compile(core, Path("conditioner.xml"), "GPU", 1,
+                            name="conditioner")
+            self.assertEqual(core.device, "GPU")
+            self.assertEqual(core.config, {})
+
+            core = FakeCore()
+            runner._compile(core, Path("conditioner.xml"), "CPU", 1,
+                            name="conditioner")
+            self.assertEqual(core.config, {"streams": 1, "threads": 1})
+
     def test_skipped_encoder_preserves_sampler_random_state(self):
         shape = (1, 16, 128, 32)
         original = torch.Generator(device="cpu").manual_seed(42)
