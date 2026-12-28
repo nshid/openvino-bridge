@@ -1,13 +1,22 @@
 # OpenVINO Bridge for Audacity 4
 
-An independent project bringing OpenVINO audio effects to Audacity 4 on Windows,
-Linux, and macOS. AudioSR Super Resolution, DeepFilterNet3 noise suppression,
-HTDemucs music separation, Whisper transcription, and MusicGen have passed
-Audacity 4 tests on Windows and Ubuntu under WSL 2. The macOS installer offers
-all five effects with CPU model choices; its DeepFilterNet3 route has passed an
-Apple Silicon installation and short inference check. Download packages from
-[Releases](https://github.com/nshid/openvino-bridge/releases). The project is
-not affiliated with Audacity, Intel, or AudioSR.
+OpenVINO Bridge brings five audio tools to Audacity 4 on Windows, Linux, and
+macOS:
+
+- **Improve audio:** AudioSR super resolution and DeepFilterNet noise suppression.
+- **Work with music:** HTDemucs stem separation and MusicGen music generation.
+- **Work with speech:** Whisper transcription, with optional speaker matching.
+
+**[Download the latest release](https://github.com/nshid/openvino-bridge/releases/latest)**
+· [Installation](#installation) · [Device support](#effects-and-device-support)
+
+Audacity 4 workflows have been tested on Windows and Ubuntu under WSL 2. The
+macOS installer offers CPU choices for all five tools; DeepFilterNet3 also
+passed short Apple Silicon CPU and GPU tests. See the
+[v1.1.0 release notes](docs/release_v1.1.0.md) for tested routes and limits.
+
+This is an independent project and is not affiliated with Audacity, Intel, or
+AudioSR.
 
 ## Contents
 
