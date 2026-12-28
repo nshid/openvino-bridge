@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import argparse
 import io
+import os
 import tarfile
 from pathlib import Path
 
 
-VERSION = "0.1.0"
+VERSION = os.environ.get("OPENVINO_BRIDGE_PACKAGE_VERSION", "1.0.0")
 README = """OpenVINO Bridge for Audacity 4 (Linux x86_64 portable bundle)
 
 Extract the archive, then run as the Audacity user:

@@ -4,12 +4,15 @@
 #ifndef OutputDir
   #error OutputDir must point to the release directory.
 #endif
+#ifndef BridgeVersion
+  #define BridgeVersion "1.0.0"
+#endif
 
 [Setup]
 AppId={{E0F95D23-C0DD-40CE-9B64-39747CB95563}
 AppName=OpenVINO Bridge for Audacity 4
-AppVersion=0.1.0
-VersionInfoVersion=0.1.0.0
+AppVersion={#BridgeVersion}
+VersionInfoVersion={#BridgeVersion}.0
 AppPublisher=OpenVINO Bridge
 DefaultDirName={localappdata}\OpenVINO-Bridge\package
 DisableDirPage=yes
@@ -17,7 +20,7 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64os
 OutputDir={#OutputDir}
-OutputBaseFilename=openvino-bridge-audacity4-0.1.0-windows-x64-setup
+OutputBaseFilename=openvino-bridge-audacity4-{#BridgeVersion}-windows-x64-setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern

@@ -3,7 +3,8 @@
 set -euo pipefail
 [[ $# == 5 ]] || { echo "Usage: $0 STAGE UNIVERSAL_DYLIB ARM_UV_WHEEL INTEL_UV_WHEEL OUTPUT_PKG" >&2; exit 2; }
 stage="$1"; native="$2"; arm_wheel="$3"; intel_wheel="$4"; output="$5"
-version="${OPENVINO_BRIDGE_PACKAGE_VERSION:-0.1.1}"
+version="${OPENVINO_BRIDGE_PACKAGE_VERSION:-1.0.0}"
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Invalid package version.' >&2; exit 2; }
 [[ "$(uname -s)" == Darwin ]] || { echo 'Build this package on macOS.' >&2; exit 2; }
 for path in "$stage" "$native" "$arm_wheel" "$intel_wheel"; do
     [[ -e "$path" ]] || { echo "Missing package input: $path" >&2; exit 2; }

@@ -8,6 +8,7 @@ intentionally excluded.
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -41,6 +42,11 @@ def include(relative: Path) -> bool:
 
 
 def main() -> None:
+    version = os.environ.get("OPENVINO_BRIDGE_PACKAGE_VERSION", PORTABLE_VERSION)
+    if version != PORTABLE_VERSION:
+        raise ValueError("Windows and portable Linux package versions differ")
+    if not STAGE.resolve().is_relative_to(RELEASE.resolve()):
+        raise ValueError("Package stage must stay inside the release directory")
     if STAGE.exists():
         shutil.rmtree(STAGE)
     STAGE.mkdir(parents=True)
@@ -87,7 +93,7 @@ def main() -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
     (STAGE / "SETUP-NOTES.txt").write_text(
-        "OpenVINO Bridge for Audacity 4 version 0.1.0\n"
+        f"OpenVINO Bridge for Audacity 4 version {version}\n"
         "Run the setup command as the Audacity user after installing this package.\n"
         "Windows setup downloads a verified portable Python 3.12 runtime when needed.\n"
         "Model weights and Python inference packages are downloaded when needed.\n"
@@ -106,9 +112,10 @@ def main() -> None:
         if not compiler.is_file():
             raise FileNotFoundError(f"Inno Setup compiler is missing: {compiler}")
         cmd = [str(compiler), f"/dStage={STAGE}", f"/dOutputDir={RELEASE}",
+               f"/dBridgeVersion={version}",
                str(ROOT / "audacity4-native/package/windows_setup.iss")]
         subprocess.run(cmd, check=True)
-        exe = RELEASE / "openvino-bridge-audacity4-0.1.0-windows-x64-setup.exe"
+        exe = RELEASE / f"openvino-bridge-audacity4-{version}-windows-x64-setup.exe"
         print(f"Built {exe} SHA256 {hashlib.sha256(exe.read_bytes()).hexdigest()}")
 
 
