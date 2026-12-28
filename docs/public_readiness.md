@@ -1,7 +1,7 @@
 # Public repository readiness
 
-The first public candidate was source only. RC63 adds a Windows and Linux
-installer prerelease with a representative cross-platform test matrix.
+The first public candidate was source only. Later prereleases added Windows,
+Linux, and macOS installers. The v1.0.0 release consolidates their packages.
 
 ## Source candidate
 

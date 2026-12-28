@@ -1,22 +1,17 @@
-# Packaging and release plan
+# Packaging and releases
 
-The first candidate is a tagged source release. GitHub generates source ZIP
-and tar.gz files for the tag. These contain the GPL-3.0-only bridge source,
-development setup scripts, and documentation. They do not include model
-weights, Python environments, compiled bridges, or the Windows/Linux setup
-packages. See the [source release notes](source_release_notes.md).
+The [v1.0.0 release](https://github.com/nshid/openvino-bridge/releases/tag/v1.0.0)
+provides a Windows x64 setup EXE, Debian/Ubuntu DEB, Fedora/RPM package,
+portable Linux archive, and macOS Universal PKG. All installers configure
+selected Audacity 4 bridge effects for the current user. Audacity 4 and model
+weights are separate; selected models and Python dependencies download during
+setup. The release includes SHA-256 checksums for its five packages.
 
-`audacity4-native/package_release.py` can also build development Windows ZIP
-and Linux tar.gz archives from a clean commit. Those archives are separate
-from GitHub's automatic source archives and are not installer releases.
+Build instructions and the checks performed on the matching artifacts are in
+the [v1.0.0 release notes](release_v1.0.0.md). The [installation validation
+matrix](installer_e2e_validation.md) records earlier functional tests.
 
-Windows EXE and Linux DEB/RPM installer candidates are under development.
-The Windows candidate must pass a real installation with selected model
-downloads, effect jobs, upgrade, cancellation, and uninstall on another
-Windows 11 system. The DEB and RPM candidates need native distribution
-checks. Only then should they be attached to a later installer release.
-
-The installer must derive writable job and model locations from user choices
-or platform defaults. It must preserve an explicitly selected job directory
-during upgrades. The source and packaged setup must never embed a developer's
-account path or drive location.
+Installer configuration must derive writable job and model locations from the
+user's choices or platform defaults. It must preserve an explicitly selected
+job directory during upgrades. Source and packaged setup must not embed a
+developer's account path or drive location.

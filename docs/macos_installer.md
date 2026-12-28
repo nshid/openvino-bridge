@@ -1,6 +1,6 @@
 # macOS installer
 
-The [v0.1.1 Universal package](https://github.com/nshid/openvino-bridge/releases/tag/v0.1.1)
+The [v1.0.0 Universal package](https://github.com/nshid/openvino-bridge/releases/tag/v1.0.0)
 offers CPU model choices for all five Audacity 4 bridge effects. It contains
 both Apple Silicon and Intel Mac native libraries. Audacity 4 must be installed
 in `/Applications/Audacity 4.app` or `~/Applications/Audacity 4.app` and closed
@@ -27,14 +27,15 @@ Windows and WSL 2. The package does not claim Mac GPU inference.
 
 ## Validation
 
-On Apple Silicon, the v0.1.1 package displayed all 16 model choices, installed
-DeepFilterNet3 with only that choice selected, and registered its Audacity 4
-extension. The installed worker processed a one-second synthetic WAV on CPU.
+On Apple Silicon, the v1.0.0 package displayed all 16 model choices. The
+preceding v0.1.1 package installed DeepFilterNet3 with only that choice
+selected, and registered its Audacity 4 extension. Its installed worker
+processed a one-second synthetic WAV on CPU.
 Automated checks verified that each installer choice maps to an effect and
 selected model, including stereo-only MusicGen and speaker-matching rules.
 The other Mac model choices and Intel Mac inference have not yet completed
 Audacity 4 GUI or listening tests. Windows and Linux validation is documented
-in the [installer release notes](installer_release_notes.md).
+in the [v1.0.0 release notes](release_v1.0.0.md).
 
 ## Removal
 
