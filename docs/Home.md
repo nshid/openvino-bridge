@@ -34,8 +34,8 @@ Check the README for per-effect device status before installing.
 
 The v1.0.0 release includes a Windows x64 EXE, Linux x86_64 DEB, RPM, and
 portable archive, plus a Mac Universal PKG. The Mac package offers all five
-effects with CPU model choices. Its preceding v0.1.1 package passed an Apple
-Silicon DeepFilterNet3 install and one-second worker job; the other Mac model
+effects with CPU model choices. The v1.0.0 package installed DeepFilterNet3
+on Apple Silicon; the preceding v0.1.1 worker passed a one-second CPU job. The other Mac model
 choices need GUI inference and listening tests. Models and Python dependencies
 download during setup. Native Linux GPU routes and Intel Mac inference need
 broader validation. Read the

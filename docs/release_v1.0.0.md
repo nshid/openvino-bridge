@@ -25,7 +25,7 @@ verify every download. Windows and Mac installers are unsigned.
 | Debian/Ubuntu x86_64 | The 1.0.0 DEB reports `amd64` and contains the setup command and native library | Earlier package installed in Ubuntu and WSL 2; selected short jobs passed |
 | Fedora/RPM x86_64 | The 1.0.0 RPM reports `x86_64` and contains the setup command and native library | Earlier package installed and ran a short CPU noise job on Fedora |
 | Portable Linux x86_64 | Archive paths were checked, including the native library and setup script | Earlier portable setup produced a short Audacity 4 noise output |
-| macOS Universal | The 1.0.0 PKG exposes 16 selectable model choices with estimated sizes and both native architectures | The preceding 0.1.1 PKG installed DeepFilterNet3 on Apple Silicon and its worker processed a one-second CPU clip |
+| macOS Universal | The 1.0.0 PKG exposes 16 selectable model choices with estimated sizes and both native architectures; DeepFilterNet3 installed successfully on Apple Silicon, with a 1.0.0 receipt | The preceding 0.1.1 PKG's installed worker processed a one-second CPU clip |
 
 The Mac choices include AudioSR Basic/Speech, DeepFilterNet2/3 and DenseUNet,
 HTDemucs, Whisper Base/Small/Small English/Medium/Large v1/v2/v3 with optional

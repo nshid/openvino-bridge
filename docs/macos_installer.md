@@ -27,10 +27,10 @@ Windows and WSL 2. The package does not claim Mac GPU inference.
 
 ## Validation
 
-On Apple Silicon, the v1.0.0 package displayed all 16 model choices. The
-preceding v0.1.1 package installed DeepFilterNet3 with only that choice
-selected, and registered its Audacity 4 extension. Its installed worker
-processed a one-second synthetic WAV on CPU.
+On Apple Silicon, the v1.0.0 package displayed all 16 model choices and
+installed DeepFilterNet3 with only that choice selected. Its package receipt
+reports version 1.0.0 and the installer log reports success. The preceding
+v0.1.1 package's installed worker processed a one-second synthetic WAV on CPU.
 Automated checks verified that each installer choice maps to an effect and
 selected model, including stereo-only MusicGen and speaker-matching rules.
 The other Mac model choices and Intel Mac inference have not yet completed
