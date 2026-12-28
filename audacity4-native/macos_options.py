@@ -21,10 +21,11 @@ WHISPER = {
 NOISE = {"deepfilternet2", "deepfilternet3", "denseunet"}
 AUDIOSR = {"basic", "speech"}
 MUSICGEN = {"mono", "stereo"}
-FIELDS = {"audiosr", "noise", "music", "transcription", "speaker_match", "musicgen"}
+FIELDS = {"audiosr", "noise", "noise_apple_gpu", "music", "transcription", "speaker_match", "musicgen"}
 RECOMMENDED = {
     "audiosr": ["basic", "speech"],
     "noise": ["deepfilternet2", "deepfilternet3"],
+    "noise_apple_gpu": False,
     "music": True,
     "transcription": ["base"],
     "speaker_match": False,
@@ -35,6 +36,7 @@ CHOICES = {
     "audiosr-speech": ("audiosr", "speech"),
     "noise-df2": ("noise", "deepfilternet2"),
     "noise-df3": ("noise", "deepfilternet3"),
+    "noise-apple-gpu": ("noise_apple_gpu", True),
     "noise-denseunet": ("noise", "denseunet"),
     "music-separation": ("music", True),
     **{"whisper-" + key: ("transcription", key) for key in WHISPER},
@@ -55,7 +57,7 @@ def validate(raw: dict) -> dict:
                 or any(not isinstance(item, str) or item not in allowed for item in value)):
             raise ValueError("Invalid Mac installer selection: " + field)
         result[field] = list(value)
-    for field in ("music", "speaker_match"):
+    for field in ("music", "speaker_match", "noise_apple_gpu"):
         if not isinstance(raw[field], bool):
             raise ValueError("Invalid Mac installer selection: " + field)
         result[field] = raw[field]
@@ -64,6 +66,8 @@ def validate(raw: dict) -> dict:
         raise ValueError("Select at least one bridge effect")
     if result["speaker_match"] and "small-english" not in result["transcription"]:
         raise ValueError("Speaker matching requires Whisper Small English")
+    if result["noise_apple_gpu"] and "deepfilternet3" not in result["noise"]:
+        raise ValueError("Apple GPU requires DeepFilterNet3")
     return result
 
 
@@ -73,7 +77,7 @@ def from_markers(directory: Path) -> dict:
     unknown = present - CHOICES.keys()
     if unknown:
         raise ValueError("Unknown Mac installer choices: " + ", ".join(sorted(unknown)))
-    result = {"audiosr": [], "noise": [], "music": False,
+    result = {"audiosr": [], "noise": [], "noise_apple_gpu": False, "music": False,
               "transcription": [], "speaker_match": False, "musicgen": []}
     for marker in CHOICES:
         if marker not in present:
@@ -101,6 +105,8 @@ def model_keys(selection: dict) -> list[str]:
             keys.extend(("noise-denseunet-bin", "noise-denseunet-xml"))
         else:
             keys.append("noise-df" + model[-1])
+    if selection["noise_apple_gpu"]:
+        keys.append("noise-df3-mps")
     if selection["music"]:
         keys.extend(("musicsep-ir-bin", "musicsep-ir-xml"))
     keys.extend(WHISPER[name][0] for name in selection["transcription"])
@@ -126,6 +132,9 @@ def missing_models(selection: dict, root: Path) -> list[str]:
                       "noise-suppression-denseunet-ll-0001.bin"]
         else:
             paths += [f"{name}/{part}.xml" for part in ("enc", "erb_dec", "df_dec")]
+    if selection["noise_apple_gpu"]:
+        paths += ["DeepFilterNet3/config.ini",
+                  "DeepFilterNet3/checkpoints/model_120.ckpt.best"]
     if selection["music"]:
         paths += ["htdemucs_v4.xml", "htdemucs_v4.bin"]
     paths += [WHISPER[name][1] for name in selection["transcription"]]

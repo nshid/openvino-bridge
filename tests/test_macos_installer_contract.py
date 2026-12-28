@@ -1,4 +1,4 @@
-"""Check every Mac package choice reaches a usable CPU effect configuration."""
+"""Check every Mac package choice reaches a usable effect configuration."""
 
 from __future__ import annotations
 
@@ -17,11 +17,11 @@ from setup_package_macos_all import EFFECTS, config_for, effect_sources, selecte
 
 
 class MacInstallerContract(unittest.TestCase):
-    def test_every_model_choice_reaches_a_cpu_effect(self):
+    def test_every_model_choice_reaches_an_effect(self):
         with tempfile.TemporaryDirectory() as directory:
             marker_dir = Path(directory)
             for name in CHOICES:
-                if name == "speaker-match":
+                if name in ("speaker-match", "noise-apple-gpu"):
                     continue
                 for marker in marker_dir.iterdir():
                     marker.unlink()
@@ -59,6 +59,8 @@ class MacInstallerContract(unittest.TestCase):
         self.assertEqual(xml.find("options").get("customize"), "always")
         self.assertEqual(choices["speaker-match"].get("enabled"),
                          "choices['whisper-small-english'].selected")
+        self.assertEqual(choices["noise-apple-gpu"].get("enabled"),
+                         "choices['noise-df3'].selected")
         for name, (effect, value) in CHOICES.items():
             expected = (value in RECOMMENDED[effect] if isinstance(RECOMMENDED[effect], list)
                         else RECOMMENDED[effect] is value)
@@ -74,13 +76,28 @@ class MacInstallerContract(unittest.TestCase):
 
     def test_stereo_only_does_not_expose_uninstalled_mono(self):
         selection = validate({"audiosr": [], "noise": [], "music": False,
-                              "transcription": [], "speaker_match": False,
+                              "noise_apple_gpu": False, "transcription": [], "speaker_match": False,
                               "musicgen": ["stereo"]})
         self.assertNotIn("musicgen-mono", model_keys(selection))
         config = config_for("musicgen", selection, Path("/models"), Path("/python"),
                             Path("/jobs"), None, None)["music_generation"]
         self.assertFalse(config["mono_available"])
         self.assertTrue(config["stereo_available"])
+
+    def test_apple_gpu_requires_deepfilternet3_and_configures_mps(self):
+        selection = validate({"audiosr": [], "noise": ["deepfilternet3"],
+                              "noise_apple_gpu": True, "music": False,
+                              "transcription": [], "speaker_match": False,
+                              "musicgen": []})
+        self.assertIn("noise-df3-mps", model_keys(selection))
+        config = config_for("noise", selection, Path("/models"), Path("/python"),
+                            Path("/jobs"), None, None, Path("/mps-python"))["noise_suppression"]
+        self.assertEqual(config["available_devices"], ["CPU", "GPU"])
+        self.assertEqual(config["gpu_backend"], "mps")
+        self.assertEqual(Path(config["mps_checkpoint"]), Path("/models") / "DeepFilterNet3")
+        selection["noise"] = ["deepfilternet2"]
+        with self.assertRaises(ValueError):
+            validate(selection)
 
     def test_model_download_sizes_replace_marker_sizes(self):
         with tempfile.TemporaryDirectory() as directory:

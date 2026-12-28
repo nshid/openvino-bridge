@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Build a macOS Installer distribution with selectable CPU effect models."""
+"""Build a macOS Installer distribution with selectable effects and models."""
 
 from __future__ import annotations
 
@@ -20,6 +20,7 @@ LABELS = {
     "audiosr-speech": "Audio super resolution: Speech",
     "noise-df2": "Noise suppression: DeepFilterNet2",
     "noise-df3": "Noise suppression: DeepFilterNet3",
+    "noise-apple-gpu": "Noise suppression: Apple GPU (DeepFilterNet3)",
     "noise-denseunet": "Noise suppression: DenseUNet",
     "music-separation": "Music separation: HTDemucs",
     "whisper-base": "Whisper transcription: Base",
@@ -37,6 +38,7 @@ MODEL_KEYS = {
     "audiosr-basic": ("audiosr-base", "audiosr-basic"),
     "audiosr-speech": ("audiosr-base", "audiosr-speech"),
     "noise-df2": ("noise-df2",), "noise-df3": ("noise-df3",),
+    "noise-apple-gpu": ("noise-df3-mps",),
     "noise-denseunet": ("noise-denseunet-bin", "noise-denseunet-xml"),
     "music-separation": ("musicsep-ir-bin", "musicsep-ir-xml"),
     **{"whisper-" + key: ("whisper-" + key,) for key in
@@ -85,6 +87,8 @@ def create(version: str, license_path: Path) -> ET.Element:
                       "start_selected": str(selected).lower()}
         if key == "speaker-match":
             attributes["enabled"] = "choices['whisper-small-english'].selected"
+        if key == "noise-apple-gpu":
+            attributes["enabled"] = "choices['noise-df3'].selected"
         choice = ET.SubElement(root, "choice", attributes)
         ET.SubElement(choice, "pkg-ref", {"id": "org.openvino-bridge.audacity4.choice." + key})
     for mandatory in ("core", "finalize"):

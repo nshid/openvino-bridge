@@ -20,7 +20,7 @@ for folder in audio_sr noise_suppression music_separation transcription music_ge
     mkdir -p "$payload/effects/$folder"
 done
 cp "$stage/effects/audio_sr/"*.py "$payload/effects/audio_sr/"
-cp "$stage/effects/noise_suppression/deepfilternet3_worker.py" "$stage/effects/noise_suppression/denseunet_noise_probe.py" "$payload/effects/noise_suppression/"
+cp "$stage/effects/noise_suppression/deepfilternet3_worker.py" "$stage/effects/noise_suppression/deepfilternet3_mps_worker.py" "$stage/effects/noise_suppression/denseunet_noise_probe.py" "$payload/effects/noise_suppression/"
 cp "$stage/effects/music_separation/htdemucs_worker.py" "$payload/effects/music_separation/"
 cp "$stage/effects/transcription/whisper_worker.py" "$stage/effects/transcription/speaker_matcher.py" "$payload/effects/transcription/"
 cp "$stage/effects/music_generation/"*.py "$payload/effects/music_generation/"
@@ -60,7 +60,7 @@ find "$markers" -maxdepth 1 -type f -delete
 SH
 chmod 0755 "$temp/base-scripts/preinstall"
 pkgbuild --root "$temp/base" --scripts "$temp/base-scripts" --identifier org.openvino-bridge.audacity4.core --version "$version" --install-location / "$temp/components/core.pkg"
-for choice in audiosr-basic audiosr-speech noise-df2 noise-df3 noise-denseunet music-separation whisper-base whisper-small whisper-small-english whisper-medium whisper-large-v1 whisper-large-v2 whisper-large-v3 speaker-match musicgen-mono musicgen-stereo; do
+for choice in audiosr-basic audiosr-speech noise-df2 noise-df3 noise-apple-gpu noise-denseunet music-separation whisper-base whisper-small whisper-small-english whisper-medium whisper-large-v1 whisper-large-v2 whisper-large-v3 speaker-match musicgen-mono musicgen-stereo; do
     marker_root="$temp/marker-$choice/Library/Application Support/OpenVINO Bridge/selection"
     mkdir -p "$marker_root"; : > "$marker_root/$choice"
     pkgbuild --root "$temp/marker-$choice" --identifier "org.openvino-bridge.audacity4.choice.$choice" --version "$version" --install-location / "$temp/components/$choice.pkg"

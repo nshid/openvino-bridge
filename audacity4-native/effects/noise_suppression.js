@@ -17,11 +17,13 @@ exports.createEffect = function () {
         parameters: function () {
             let models = ["deepfilternet3"];
             let devices = ["CPU", "GPU"];
+            let gpuName = "Intel GPU";
             try {
                 const native = Native.open("openvino_bridge_native");
                 const root = invoke(native, "bundle_root", []);
                 const config = JSON.parse(invoke(native, "read_text", [pathJoin(root, "bridge_config.json")]));
                 const installed = config.noise_suppression || {};
+                if (installed.gpu_backend === "mps") gpuName = "Apple GPU";
                 if (Array.isArray(installed.available_models) && installed.available_models.length)
                     models = installed.available_models;
                 if (Array.isArray(installed.available_devices) && installed.available_devices.length)
@@ -34,11 +36,12 @@ exports.createEffect = function () {
             const modelChoices = models.filter(function (model) { return !!names[model]; })
                 .map(function (model) { return { token: model, name: names[model] }; });
             return [
-                { id: "device", name: "OpenVINO device", type: "enum", defaultValue: "CPU",
+                { id: "device", name: gpuName === "Apple GPU" ? "Inference device" : "OpenVINO device",
+                  type: "enum", defaultValue: "CPU",
                   choices: devices.map(function (device) {
-                      return { token: device, name: device === "GPU" ? "Intel GPU" : "CPU" };
+                      return { token: device, name: device === "GPU" ? gpuName : "CPU" };
                   }),
-                  description: "Choose an installed OpenVINO device." },
+                  description: "Choose an installed inference device." },
                 { id: "noiseModel", name: "Noise suppression model", type: "enum",
                   defaultValue: modelChoices[0] ? modelChoices[0].token : "deepfilternet3",
                   choices: modelChoices, description: "Choose an installed model." },
@@ -104,10 +107,10 @@ exports.createEffect = function () {
             }
             const device = settings.device || "CPU";
             if (device !== "CPU" && device !== "GPU") {
-                throw new Error("Choose CPU or Intel GPU for noise suppression.");
+                throw new Error("Choose CPU or GPU for noise suppression.");
             }
             if (Array.isArray(ns.available_devices) && ns.available_devices.indexOf(device) < 0) {
-                throw new Error("Selected OpenVINO device is not installed.");
+                throw new Error("Selected inference device is not installed.");
             }
             const noiseModel = settings.noiseModel || "deepfilternet3";
             const available = Array.isArray(ns.available_models) && ns.available_models.length

@@ -982,7 +982,20 @@ def main() -> int:
             raise ValueError("Selected noise model is not installed")
         outcome = {}
         with hold_job_awake(args.output.parent.name, enabled, hours, outcome):
-            if args.noise_model == "denseunet":
+            if device == "GPU" and ns.get("gpu_backend") == "mps":
+                if args.noise_model != "deepfilternet3":
+                    raise ValueError("Apple GPU currently supports DeepFilterNet3 only")
+                mps_python = Path(ns.get("mps_python", ""))
+                checkpoint = Path(ns.get("mps_checkpoint", ""))
+                worker = Path(__file__).parent / "effects/noise_suppression/deepfilternet3_mps_worker.py"
+                if not worker.is_file():
+                    worker = Path(__file__).parent / "deepfilternet3_mps_worker.py"
+                if not mps_python.is_file() or not worker.is_file():
+                    raise FileNotFoundError("Mac GPU inference environment is incomplete")
+                subprocess.run([str(mps_python), str(worker), "--input", str(args.input),
+                                "--output", str(args.output), "--checkpoint", str(checkpoint)],
+                               check=True)
+            elif args.noise_model == "denseunet":
                 from denseunet_noise_probe import run as run_denseunet
                 run_denseunet(args.input, args.output, Path(config["model_root"]),
                               device, max_seconds=None)

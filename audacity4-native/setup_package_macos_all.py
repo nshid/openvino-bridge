@@ -38,7 +38,8 @@ def copy_file(source: Path, destination: Path) -> None:
 
 
 def config_for(effect: str, selection: dict, models: Path, python: Path,
-               jobs: Path, ffmpeg: Path | None, speaker_model: Path | None) -> dict:
+               jobs: Path, ffmpeg: Path | None, speaker_model: Path | None,
+               mps_python: Path | None = None) -> dict:
     common = {"job_root": str(jobs), "prevent_sleep_during_job": True,
               "max_job_duration_hours": 12}
     if effect == "audiosr":
@@ -50,9 +51,14 @@ def config_for(effect: str, selection: dict, models: Path, python: Path,
                     "low_memory": True, "job_retention_days": 30,
                     "available_models": selection["audiosr"]}}
     if effect == "noise":
+        apple_gpu = selection["noise_apple_gpu"]
         return {"model_root": str(models), "noise_suppression": {
             **common, "openvino_python": str(python), "device": "CPU",
-            "available_devices": ["CPU"], "available_models": selection["noise"]}}
+            "available_devices": ["CPU", "GPU"] if apple_gpu else ["CPU"],
+            "available_models": selection["noise"],
+            **({"gpu_backend": "mps", "mps_python": str(mps_python),
+                "mps_checkpoint": str(models / "DeepFilterNet3")}
+               if apple_gpu else {})}}
     if effect == "music":
         return {"music_separation": {**common, "torch_python": str(python),
             "device": "CPU", "cpu_backend": "openvino",
@@ -84,7 +90,8 @@ def effect_sources(payload: Path, effect: str) -> list[tuple[Path, Path]]:
         for name in ("patch_audiosr_groupnorm.py", "openvino_device.py"):
             items.append((payload / "effects/audio_sr" / name, Path(name)))
     elif effect == "noise":
-        for name in ("deepfilternet3_worker.py", "denseunet_noise_probe.py"):
+        for name in ("deepfilternet3_worker.py", "deepfilternet3_mps_worker.py",
+                     "denseunet_noise_probe.py"):
             items.append((payload / "effects/noise_suppression" / name, Path(name)))
         items.append((payload / "effects/audio_sr/audio_sr_eta_history.py",
                       Path("audio_sr_eta_history.py")))
@@ -117,6 +124,7 @@ def main() -> None:
     parser.add_argument("--selection-file", type=Path, required=True)
     parser.add_argument("--ffmpeg", type=Path)
     parser.add_argument("--speaker-model", type=Path)
+    parser.add_argument("--mps-python", type=Path)
     parser.add_argument("--extension-root", type=Path, default=Path.home() /
                         "Library/Application Support/Audacity/Audacity4/extensions")
     parser.add_argument("--runtime-root", type=Path, default=Path.home() /
@@ -143,6 +151,13 @@ def main() -> None:
         raise FileNotFoundError("AudioSR needs a working FFmpeg executable")
     if selection["speaker_match"] and (not args.speaker_model or not args.speaker_model.is_file()):
         raise FileNotFoundError("Speaker matching model is missing")
+    if selection["noise_apple_gpu"]:
+        if not args.mps_python or not args.mps_python.is_file():
+            raise FileNotFoundError("Apple GPU inference environment is missing")
+        subprocess.run([str(args.mps_python), "-c",
+                        "import torch, torchaudio, df; "
+                        "assert torch.backends.mps.is_available(), 'Apple GPU unavailable'"],
+                       check=True)
     imports = ["import openvino, numpy, torch, torchaudio"]
     if selection["transcription"]:
         imports.append("import scipy, soundfile, pywhispercpp")
@@ -192,7 +207,7 @@ def main() -> None:
                           "openvino_bridge_native.dylib")
             copy_file(native, stage / "openvino_bridge_native.dylib")
             config = config_for(effect, selection, model_root, python, jobs,
-                                args.ffmpeg, args.speaker_model)
+                                args.ffmpeg, args.speaker_model, args.mps_python)
             (stage / "bridge_config.json").write_text(
                 json.dumps(config, indent=2) + "\n", encoding="utf-8")
         for effect, stage in zip(effects, staged):

@@ -37,6 +37,7 @@ CATALOG = (
     ("audiosr-speech", "AudioSR Speech", HF_AUDIOSR + "9a97d7f128b22aea72e92862a3eccc310f88ac26/versatile_audio_sr_ddpm_speech_openvino_models.zip?download=true", "f44ee433da9e1aa6dd948142d81523c7a58213acfa0699a4014e1f6d30e8a349", "audiosr"),
     ("noise-df2", "DeepFilterNet2", HF_NOISE + "995706bda3da69da0825074ba7dbc8a78067e980/deepfilternet2.zip?download=true", "9d10c9c77a64121587e7d94a3d4d5cfeb67e9bfd2e416d48d1f74ac725c4f66e", "."),
     ("noise-df3", "DeepFilterNet3", HF_NOISE + "995706bda3da69da0825074ba7dbc8a78067e980/deepfilternet3.zip?download=true", "fdc74e11439ca09a106f5bd77ed24002ef4d0e02114238a271c069d06172f341", "."),
+    ("noise-df3-mps", "DeepFilterNet3 Apple GPU checkpoint", "https://github.com/Rikorose/DeepFilterNet/raw/d375b2d8309e0935d165700c91da9de862a99c31/models/DeepFilterNet3.zip", "49c52edc8947ae1f9bf50d81530beaf3a2c3245aeaf34b6f31ff535cd22284d2", "."),
     ("noise-denseunet-bin", "DenseUNet FP16 weights", OMZ + "noise-suppression-denseunet-ll-0001.bin", "da59b41a656b2948a4b45580b4870614d2dfa071a7566555aea4547423888e08", "."),
     ("noise-denseunet-xml", "DenseUNet FP16 graph", OMZ + "noise-suppression-denseunet-ll-0001.xml", "89116a01cc59f7ac3f1f1365c851e47c9089fd33ca86712c30dc1f0ee7d14803", "."),
     ("musicsep-ir-bin", "Music separation OpenVINO weights", HF_DEMUCS + "97fc578fb57650045d40b00bc84c7d156be77547/htdemucs_v4.bin?download=true", "7aa84fa1f2b534bd6865a5609b8b5b028802fe761d6a09b1d30a1564f8fac6f8", "."),
@@ -59,7 +60,8 @@ RECOMMENDED = ("audiosr-base", "audiosr-basic", "audiosr-speech", "noise-df2", "
 ESTIMATED_BYTES = {
     "audiosr-base": 1010172074, "audiosr-basic": 520888752,
     "audiosr-speech": 520888752, "noise-df2": 9700989,
-    "noise-df3": 9045784, "noise-denseunet-bin": 9300000,
+    "noise-df3": 9045784, "noise-df3-mps": 10000000,
+    "noise-denseunet-bin": 9300000,
     "noise-denseunet-xml": 15388, "whisper-base": 189420073,
     "musicsep-ir-bin": 101167138, "musicsep-ir-xml": 1875040,
     "whisper-small": 664733264, "whisper-small-english": 664446765,

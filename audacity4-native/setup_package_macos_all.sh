@@ -95,6 +95,22 @@ if has_effect musicgen; then
     echo 'Installing MusicGen tokenizer.'
     "$uv" pip install --python "$python" "openvino-tokenizers==$tokenizer_version"
 fi
+if "$python" - "$selection_file" <<'PY'
+import json,sys
+sys.exit(0 if json.load(open(sys.argv[1]))['noise_apple_gpu'] else 1)
+PY
+then
+    [[ "$arch" == arm64 ]] || {
+        echo 'The Apple GPU DeepFilterNet3 route requires Apple Silicon.' >&2; exit 2;
+    }
+    echo 'Preparing the Apple GPU noise suppression environment.'
+    mps_venv="$runtime/venv-mps-noise"
+    "$uv" venv --python 3.11 "$mps_venv"
+    mps_python="$mps_venv/bin/python"
+    "$uv" pip install --python "$mps_python" 'torch==2.4.1' 'torchaudio==2.4.1' \
+        'DeepFilterNet==0.5.6' 'DeepFilterLib==0.5.6'
+    "$mps_python" -c 'import torch, torchaudio, df; assert torch.backends.mps.is_available(), "Apple GPU unavailable"'
+fi
 models="$runtime/models"
 keys=()
 while IFS= read -r key; do keys+=(--model "$key"); done < <(
@@ -108,5 +124,6 @@ setup_args=(--payload "$payload" --native "$native" --python "$python"
     --models "$models" --runtime-root "$runtime" --selection-file "$selection_file")
 if has_effect audiosr; then setup_args+=(--ffmpeg "$ffmpeg"); fi
 if [[ -n "${speaker_model:-}" ]]; then setup_args+=(--speaker-model "$speaker_model"); fi
+if [[ -n "${mps_python:-}" ]]; then setup_args+=(--mps-python "$mps_python"); fi
 "$python" "$payload/audacity4-native/setup_package_macos_all.py" "${setup_args[@]}"
 echo 'Mac bridge setup completed.'
