@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import queue
 import subprocess
+import sys
 import threading
 import time
 
@@ -44,7 +45,11 @@ def _is_wsl() -> bool:
 
 
 def _host_kind() -> str:
-    return "windows" if os.name == "nt" else "wsl" if _is_wsl() else "linux"
+    if os.name == "nt":
+        return "windows"
+    if sys.platform == "darwin":
+        return "macos"
+    return "wsl" if _is_wsl() else "linux"
 
 
 # This script runs in a persistent Windows process when the bridge is in WSL.
@@ -143,6 +148,23 @@ def hold_job_awake(job_id: str, enabled: bool, max_hours: float,
                     response = holder.stderr.read(300).strip()
                 raise RuntimeError(f"Windows sleep holder failed: {response}")
             _log("power_plan", job_id, plan=_power_plan("powercfg.exe"))
+        elif host == "macos":
+            mac_holder = subprocess.Popen(
+                ["caffeinate", "-i", "-w", str(os.getpid()),
+                 "-t", str(max(1, int(max_hours * 3600)))],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL)
+            if mac_holder.poll() is not None:
+                raise RuntimeError("macOS sleep inhibitor failed to start")
+            def release_macos() -> bool:
+                mac_holder.terminate()
+                try:
+                    mac_holder.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    mac_holder.kill()
+                    mac_holder.wait(timeout=5)
+                return True
+            release = release_macos
         else:
             holder = subprocess.Popen(
                 ["systemd-inhibit", "--what=idle", "--mode=block",

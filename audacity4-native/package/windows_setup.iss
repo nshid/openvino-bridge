@@ -8,8 +8,8 @@
 [Setup]
 AppId={{E0F95D23-C0DD-40CE-9B64-39747CB95563}
 AppName=OpenVINO Bridge for Audacity 4
-AppVersion=0.1.0-rc63
-VersionInfoVersion=0.1.0.63
+AppVersion=0.1.0
+VersionInfoVersion=0.1.0.0
 AppPublisher=OpenVINO Bridge
 DefaultDirName={localappdata}\OpenVINO-Bridge\package
 DisableDirPage=yes
@@ -17,7 +17,7 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64os
 OutputDir={#OutputDir}
-OutputBaseFilename=openvino-bridge-audacity4-0.1.0-rc63-windows-x64-setup
+OutputBaseFilename=openvino-bridge-audacity4-0.1.0-windows-x64-setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -254,6 +254,23 @@ begin
     end;
 end;
 
+function CommandLineValue(const Key: String): String;
+var
+  I: Integer;
+  Arg: String;
+  Prefix: String;
+begin
+  Result := '';
+  Prefix := '/' + Uppercase(Key) + '=';
+  for I := 1 to ParamCount do begin
+    Arg := ParamStr(I);
+    if Pos(Prefix, Uppercase(Arg)) = 1 then begin
+      Result := Copy(Arg, Length(Prefix) + 1, Length(Arg));
+      Exit;
+    end;
+  end;
+end;
+
 function HasSelectedEffects: Boolean; forward;
 
 procedure InitializeWizard;
@@ -292,17 +309,23 @@ begin
     'The bridge installs into your Audacity 4 user profile. The executable may be on any drive.');
   AudacityPage.Add('Audacity4.exe:', 'Executables (*.exe)|*.exe', '.exe');
   AudacityPage.Values[0] := DetectedAudacity;
+  if CommandLineValue('AUDACITYEXE') <> '' then
+    AudacityPage.Values[0] := CommandLineValue('AUDACITYEXE');
   ExtensionsPage := CreateInputDirPage(AudacityPage.ID, 'Select Destination Location',
     'Where should the Audacity 4 bridge extensions be installed?',
     'Keep the default unless Audacity 4 uses a different user data directory.', False, '');
   ExtensionsPage.Add('Extensions directory:');
   ExtensionsPage.Values[0] := ExpandConstant('{localappdata}\Audacity\Audacity4\extensions');
+  if CommandLineValue('EXTENSIONROOT') <> '' then
+    ExtensionsPage.Values[0] := CommandLineValue('EXTENSIONROOT');
   ModelsPage := CreateInputDirPage(ExtensionsPage.ID, 'Select Model Location',
     'Where should the selected OpenVINO models be stored?',
     'Existing model files in this folder are reused. Missing selected models are downloaded and verified.',
     False, '');
   ModelsPage.Add('OpenVINO model directory:');
   ModelsPage.Values[0] := ExpandConstant('{localappdata}\OpenVINO-Bridge\models');
+  if CommandLineValue('MODELROOT') <> '' then
+    ModelsPage.Values[0] := CommandLineValue('MODELROOT');
   WizardForm.ComponentsDiskSpaceLabel.Visible := False;
   SizeNote := TNewStaticText.Create(WizardForm);
   SizeNote.Parent := WizardForm.SelectComponentsPage;

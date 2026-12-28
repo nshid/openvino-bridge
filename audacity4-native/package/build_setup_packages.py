@@ -1,8 +1,8 @@
-"""Stage private Audacity 4 setup payload and compile the Windows EXE.
+"""Stage Audacity 4 setup payload and compile the Windows EXE.
 
 The Linux packages use the same stage through build_linux_packages.sh.
 Model weights, virtual environments, and machine-specific configurations are
-intentionally excluded. This is a private release candidate until tested.
+intentionally excluded.
 """
 
 from __future__ import annotations
@@ -87,7 +87,7 @@ def main() -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)
     (STAGE / "SETUP-NOTES.txt").write_text(
-        "OpenVINO Bridge for Audacity 4, private test candidate 0.1.0-rc63\n"
+        "OpenVINO Bridge for Audacity 4 version 0.1.0\n"
         "Run the setup command as the Audacity user after installing this package.\n"
         "Windows setup downloads a verified portable Python 3.12 runtime when needed.\n"
         "Model weights and Python inference packages are downloaded when needed.\n"
@@ -108,7 +108,7 @@ def main() -> None:
         cmd = [str(compiler), f"/dStage={STAGE}", f"/dOutputDir={RELEASE}",
                str(ROOT / "audacity4-native/package/windows_setup.iss")]
         subprocess.run(cmd, check=True)
-        exe = RELEASE / "openvino-bridge-audacity4-0.1.0-rc63-windows-x64-setup.exe"
+        exe = RELEASE / "openvino-bridge-audacity4-0.1.0-windows-x64-setup.exe"
         print(f"Built {exe} SHA256 {hashlib.sha256(exe.read_bytes()).hexdigest()}")
 
 

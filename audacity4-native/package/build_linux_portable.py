@@ -8,7 +8,7 @@ import tarfile
 from pathlib import Path
 
 
-VERSION = "0.1.0-rc63"
+VERSION = "0.1.0"
 README = """OpenVINO Bridge for Audacity 4 (Linux x86_64 portable bundle)
 
 Extract the archive, then run as the Audacity user:

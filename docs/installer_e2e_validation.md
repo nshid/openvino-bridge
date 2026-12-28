@@ -80,8 +80,8 @@ stage probe expired. CPU is the practical noise choice for this hardware.
 
 On macOS 26.4.1 arm64, the bridge native C++ ABI compiled as a `.dylib` and
 exported `extension_dispatch_v0`. Audacity 4.0.2 universal created its per-user
-extensions directory. A macOS installer and Audacity effect job have not yet
-been validated, so macOS is outside the current package set.
+extensions directory. Subsequent package and effect checks are recorded under
+the v0.1.0 package check below.
 
 ## RC56 release candidate validation
 
@@ -429,3 +429,33 @@ model, post-quantization convolution, decoder, and vocoder on GPU. It wrote a
 one-second, 48 kHz float32 mono WAV with a nonzero finite peak, then released
 the Windows system-sleep request. A regression test checks the per-device
 compile properties. This source change is **not in the RC63 installer**.
+
+## v0.1.0 package check
+
+The v0.1.0 Windows EXE includes the corrected AudioSR runner. A silent
+AudioSR install on Windows 11 exited 0, its setup status was 0, and the
+installed runner matched the source. The installer launcher simulations
+passed success, failure rollback, and cancellation rollback. The package
+compiled with Inno Setup 6.7.4.
+
+The v0.1.0 DEB installed in Ubuntu 22.04 under WSL 2 and registered as
+`install ok installed`. Its installed `openvino-bridge-setup` passed an
+AudioSR preflight against Audacity 4. The RPM built and its payload includes
+the native library and runner. An earlier RPM package installed, ran a short
+noise worker, and uninstalled in Fedora 45; the v0.1.0 RPM was not installed
+in Fedora again.
+
+On macOS 26.4.1 Apple Silicon, Audacity 4.0.2 Universal displayed the
+bridge menu. The Universal `.dylib` exported `extension_dispatch_v0` and
+passed native ABI, WAV handoff, thread, and checkpoint tests. A one-second
+DeepFilterNet3 CPU worker job passed. The `.pkg` completed through the Mac
+Installer GUI; its package receipt, system payload, per-user extension, and
+Python environment were verified. Running the installed noise bridge
+command on a one-second synthetic WAV produced an output WAV. A one-second
+DeepFilterNet3 CPU job in the Audacity 4 GUI added a processed track; its job
+log recorded exit code 0. During this check, a stale backup extension caused
+an extra `manifest.json` menu entry. The backups were moved out of Audacity's
+extensions directory and the installer was changed to store future backups
+outside that directory. Intel Mac inference remains untested. The Mac package
+contains only CPU DeepFilterNet3 noise suppression; the other four effects
+are not offered on macOS in v0.1.0.

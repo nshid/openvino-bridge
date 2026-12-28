@@ -27,7 +27,7 @@ EOF
 chmod 0755 "$temp/deb/usr/bin/openvino-bridge-fetch-models"
 cat > "$temp/deb/DEBIAN/control" <<'EOF'
 Package: openvino-bridge-audacity4
-Version: 0.1.0~rc63
+Version: 0.1.0
 Section: sound
 Priority: optional
 Architecture: amd64
@@ -40,7 +40,7 @@ Description: Per-user setup for OpenVINO Bridge for Audacity 4
 EOF
 chmod 0755 "$temp/deb/DEBIAN"
 chmod 0644 "$temp/deb/DEBIAN/control"
-dpkg-deb --root-owner-group --build "$temp/deb" "$out/openvino-bridge-audacity4-0.1.0-rc63-amd64.deb"
+dpkg-deb --root-owner-group --build "$temp/deb" "$out/openvino-bridge-audacity4-0.1.0-amd64.deb"
 
 if ! command -v rpmbuild >/dev/null; then
     echo 'rpmbuild is unavailable; DEB built without RPM.'
@@ -55,7 +55,7 @@ tar -C "$temp" -czf "$temp/rpm/SOURCES/openvino-bridge-0.1.0.tar.gz" openvino-br
 cat > "$temp/rpm/SPECS/openvino-bridge.spec" <<'EOF'
 Name: openvino-bridge-audacity4
 Version: 0.1.0
-Release: 0.63.rc63%{?dist}
+Release: 1%{?dist}
 Summary: Per-user setup for OpenVINO Bridge for Audacity 4
 License: GPL-3.0-only
 BuildArch: x86_64
