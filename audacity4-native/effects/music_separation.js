@@ -29,7 +29,7 @@ exports.createEffect = function () {
                 if (ms.onnx_model_dml && ms.onnx_python_dml) {
                     choices.push({ token: "DML", name: "AMD GPU" });
                 }
-                if (ms.openvino_model_root && ms.openvino_python) {
+                if (ms.openvino_model_root && ms.openvino_python && ms.openvino_gpu_available !== false) {
                     choices.push({ token: "GPU", name: "Intel GPU" });
                 }
             } catch (_) { /* Process reports installation errors with detail. */ }
@@ -58,7 +58,8 @@ exports.createEffect = function () {
             if (device === "DML" && (!ms.onnx_model_dml || !ms.onnx_python_dml)) {
                 throw new Error("The Windows DirectML model and runtime are not installed.");
             }
-            if (device === "GPU" && (!ms.openvino_model_root || !ms.openvino_python)) {
+            if (device === "GPU" && (ms.openvino_gpu_available === false ||
+                !ms.openvino_model_root || !ms.openvino_python)) {
                 throw new Error("The Intel GPU model and OpenVINO runtime are not configured.");
             }
             const edit = Project.beginEdit("OpenVINO Music Separation", session);

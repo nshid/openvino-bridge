@@ -27,6 +27,8 @@ function channelChoices() {
         if (!native) return choices;
         const root = invoke(native, "bundle_root", []);
         const config = JSON.parse(invoke(native, "read_text", [pathJoin(root, "bridge_config.json")]));
+        if (config.music_generation && config.music_generation.mono_available === false)
+            choices.shift();
         if (config.music_generation && config.music_generation.stereo_available === true)
             choices.push({ token: "2", name: "Stereo" });
     } catch (_) { /* The process path reports configuration errors. */ }
@@ -57,7 +59,7 @@ exports.createEffect = function () {
                 { id: "prompt", name: "Music description", type: "string",
                   defaultValue: "Warm ambient piano with gentle drums",
                   description: "Describe the music to generate (up to 512 characters)." },
-                { id: "channels", name: "Output channels", type: "enum", defaultValue: "1",
+                { id: "channels", name: "Output channels", type: "enum", defaultValue: channelChoices()[0].token,
                   choices: channelChoices(),
                   description: "Stereo uses the native stereo MusicGen model and separate left/right decoding." },
                 { id: "device", name: "Inference device", type: "enum", defaultValue: "CPU",
@@ -84,6 +86,8 @@ exports.createEffect = function () {
             const mg = config.music_generation || {};
             if (!mg.python || !mg.model_root) throw new Error("MusicGen Python or model is not configured.");
             const channels = Number(settings.channels || 1);
+            if (channels === 1 && mg.mono_available === false)
+                throw new Error("Mono MusicGen model assets are not installed.");
             if (channels === 2 && !mg.stereo_available)
                 throw new Error("Stereo MusicGen model assets are not installed.");
             const device = String(settings.device || "CPU");

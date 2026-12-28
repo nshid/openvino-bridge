@@ -3,7 +3,7 @@
 OpenVINO Bridge is an independent Audacity 4 extension project for Windows,
 Linux, and macOS. It has adapters for AudioSR super resolution, DeepFilterNet3 noise
 suppression, HTDemucs music separation, Whisper transcription, and MusicGen.
-The macOS package currently includes CPU noise suppression only.
+The v0.1.1 macOS package offers CPU model choices for all five effects.
 This versioned page is the source for the GitHub wiki Home page.
 
 ## Start here
@@ -11,6 +11,7 @@ This versioned page is the source for the GitHub wiki Home page.
 - [Project overview and support matrix](https://github.com/nshid/openvino-bridge/blob/main/README.md)
 - [Development bundle installation](https://github.com/nshid/openvino-bridge/blob/main/docs/install_bundle.md)
 - [Linux setup](https://github.com/nshid/openvino-bridge/blob/main/docs/linux.md)
+- [Mac installer and model choices](https://github.com/nshid/openvino-bridge/blob/main/docs/macos_installer.md)
 - [AudioSR usage](https://github.com/nshid/openvino-bridge/blob/main/docs/Usage.md)
 - [Noise suppression](https://github.com/nshid/openvino-bridge/blob/main/docs/noise_suppression.md)
 - [Music separation](https://github.com/nshid/openvino-bridge/blob/main/docs/music_separation.md)
@@ -19,7 +20,8 @@ This versioned page is the source for the GitHub wiki Home page.
 - [Packaging and release criteria](https://github.com/nshid/openvino-bridge/blob/main/docs/packaging.md)
 - [Source notes](https://github.com/nshid/openvino-bridge/blob/main/docs/source_release_notes.md)
 - [Release packages and tested systems](https://github.com/nshid/openvino-bridge/blob/main/docs/installer_release_notes.md)
-- [Installer downloads](https://github.com/nshid/openvino-bridge/releases/tag/v0.1.0)
+- [Windows and Linux installers](https://github.com/nshid/openvino-bridge/releases/tag/v0.1.0)
+- [Expanded Mac installer](https://github.com/nshid/openvino-bridge/releases/tag/v0.1.1)
 
 ## Current validation
 
@@ -32,13 +34,13 @@ Check the README for per-effect device status before installing.
 ## Installer status
 
 The v0.1.0 release includes a Windows x64 EXE, Linux x86_64 DEB, RPM, and
-portable archive, and a Mac Universal PKG. Representative installation and
-short effect checks passed on Windows 10/11, Ubuntu, Fedora, and Apple
-Silicon macOS. The Mac package currently installs only DeepFilterNet3 CPU
-noise suppression. Models and Python dependencies download during setup.
-Native Linux GPU routes, Intel Mac inference, and optional models beyond the
-tested combinations need broader validation. Read the
-[release notes](https://github.com/nshid/openvino-bridge/blob/main/docs/installer_release_notes.md)
+portable archive. The v0.1.1 Mac Universal PKG offers all five effects with
+CPU model choices. Its Apple Silicon DeepFilterNet3 install and one-second
+worker job passed; the other Mac model choices are available but need GUI
+inference and listening tests. Models and Python dependencies download during
+setup. Native Linux GPU routes and Intel Mac inference need broader
+validation. Read the
+[Mac release notes](https://github.com/nshid/openvino-bridge/blob/main/docs/release_v0.1.1.md)
 before installing.
 
 ## Support

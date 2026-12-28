@@ -16,32 +16,44 @@ done
 }
 user="$(stat -f %Su /dev/console)"
 [[ "$user" != root && -n "$user" ]] || {
-    echo 'A macOS desktop user must be signed in to remove the per-user effect.' >&2; exit 2;
+    echo 'A macOS desktop user must be signed in to remove the per-user effects.' >&2; exit 2;
 }
 home="$(dscl . -read "/Users/$user" NFSHomeDirectory | sed 's/^NFSHomeDirectory: //')"
 [[ -n "$home" && "$home" == /Users/* && -d "$home" ]] || {
     echo 'Could not verify the desktop user home directory.' >&2; exit 2;
 }
-extension="$home/Library/Application Support/Audacity/Audacity4/extensions/openvino-bridge-noise-suppression"
+extension_root="$home/Library/Application Support/Audacity/Audacity4/extensions"
+extensions=(openvino-bridge openvino-bridge-noise-suppression
+            openvino-bridge-music-separation openvino-bridge-transcription
+            openvino-bridge-music-generation)
 runtime="$home/Library/Application Support/OpenVINO-Bridge"
 payload='/Library/Application Support/OpenVINO Bridge'
-if [[ -e "$extension" ]]; then
-    [[ -d "$extension" && ! -L "$extension" ]] || {
-        echo 'Extension path is not an ordinary directory.' >&2; exit 2;
-    }
-    grep -q 'muse://extensions/openvino-bridge-noise-suppression' "$extension/manifest.json" || {
-        echo 'Extension manifest does not match this package.' >&2; exit 2;
-    }
-fi
-printf 'Remove extension: %s\nRemove package payload: %s\n' "$extension" "$payload"
+for name in "${extensions[@]}"; do
+    extension="$extension_root/$name"
+    if [[ -e "$extension" ]]; then
+        [[ -d "$extension" && ! -L "$extension" ]] || {
+            echo "Extension path is not an ordinary directory: $extension" >&2; exit 2;
+        }
+        grep -Fq "muse://extensions/$name" "$extension/manifest.json" || {
+            echo "Extension manifest does not match this package: $extension" >&2; exit 2;
+        }
+        printf 'Remove extension: %s\n' "$extension"
+    fi
+done
+printf 'Remove package payload: %s\n' "$payload"
 if [[ "$purge_runtime" == true ]]; then
     printf 'Remove downloaded runtime and models: %s\n' "$runtime"
 fi
 [[ "$dry_run" == true ]] && exit 0
-[[ ! -e "$extension" ]] || rm -rf -- "$extension"
+for name in "${extensions[@]}"; do
+    extension="$extension_root/$name"
+    [[ ! -e "$extension" ]] || rm -rf -- "$extension"
+done
 [[ ! -e "$payload" ]] || rm -rf -- "$payload"
 if [[ "$purge_runtime" == true && -d "$runtime" && ! -L "$runtime" ]]; then
     rm -rf -- "$runtime"
 fi
-pkgutil --forget org.openvino-bridge.audacity4.noise >/dev/null || true
-echo 'OpenVINO Bridge Mac noise package removed.'
+while IFS= read -r receipt; do
+    pkgutil --forget "$receipt" >/dev/null || true
+done < <(pkgutil --pkgs | grep '^org\.openvino-bridge\.audacity4\.' || true)
+echo 'OpenVINO Bridge Mac effects removed.'

@@ -3,8 +3,9 @@
 An independent project bringing OpenVINO audio effects to Audacity 4 on Windows,
 Linux, and macOS. AudioSR Super Resolution, DeepFilterNet3 noise suppression,
 HTDemucs music separation, Whisper transcription, and MusicGen have passed
-Audacity 4 tests on Windows and Ubuntu under WSL 2. The macOS package currently
-supports CPU noise suppression only. Download packages from
+Audacity 4 tests on Windows and Ubuntu under WSL 2. The macOS installer offers
+all five effects with CPU model choices; its DeepFilterNet3 route has passed an
+Apple Silicon installation and short inference check. Download packages from
 [Releases](https://github.com/nshid/openvino-bridge/releases). The project is
 not affiliated with Audacity, Intel, or AudioSR.
 
@@ -50,17 +51,26 @@ short GPU worker job. Other
 device and precision combinations are described in the
 [Linux development notes](docs/linux.md).
 
-| macOS package | Available now | Next check |
+| macOS package | Available now | Validation and limits |
 | --- | --- | --- |
-| DeepFilterNet3 noise suppression | Apple Silicon CPU: package installation, menu load, and one-second GUI processed-track job passed | Intel Mac inference |
-| AudioSR, music separation, transcription, MusicGen | Not included in the macOS package | Port and validate each effect before adding it |
+| Noise suppression | DeepFilterNet2, DeepFilterNet3, and DenseUNet CPU choices | DeepFilterNet3: Apple Silicon package install, menu load, and one-second inference passed; other choices await Mac GUI jobs |
+| AudioSR | Basic and Speech CPU choices | Mac inference and listening review pending |
+| Music separation | HTDemucs CPU choice | Mac inference and listening review pending |
+| Whisper transcription | Base, Small, Small English, Medium, Large v1/v2/v3, and optional speaker matching | Mac inference and label review pending |
+| Music generation | Small mono and stereo CPU choices | Mac inference and listening review pending |
+
+The macOS package is Universal for Apple Silicon and Intel Macs. The current
+Mac model routes use CPU; AMD DirectML precision choices apply to Windows and
+WSL 2, not macOS. See [Mac installation](docs/macos_installer.md).
 
 ## Installation
 
 Install [Audacity 4](https://www.audacityteam.org/download/) first. The
 [v0.1.0 release](https://github.com/nshid/openvino-bridge/releases/tag/v0.1.0)
-offers a Windows x64 setup EXE, Linux x86_64 DEB, RPM, and portable archive,
-plus a macOS Universal PKG for CPU noise suppression.
+offers a Windows x64 setup EXE, Linux x86_64 DEB, RPM, and portable archive.
+The [v0.1.1 Mac package](https://github.com/nshid/openvino-bridge/releases/tag/v0.1.1)
+adds CPU choices for all five effects; the earlier v0.1.0 Mac package contains
+DeepFilterNet3 only.
 It downloads selected models and Python dependencies during setup; the small
 installer files are not offline bundles. See the
 [installer release notes](docs/installer_release_notes.md) for tested systems,
@@ -177,7 +187,7 @@ see the release notes before choosing them.
 | Linux DEB/RPM setup | DEB installed on Ubuntu 24.04; portable setup produced a four-second Audacity 4 GUI noise output. RPM installed, ran a short CPU noise job, and uninstalled on Fedora 45. The v0.1.0 DEB installed in WSL 2; its setup preflight passed. | More distributions and native GPU hardware checks. |
 | Optional models | DeepFilterNet2 and DenseUNet passed short Windows/Linux CPU comparisons. Whisper Small, Small English, Medium, and Large v1–v3 passed worker inference checks; MusicGen Small mono/stereo has targeted tests. | Run Audacity 4 GUI jobs for selected optional variants. |
 | GPU coverage | AMD DirectML routes were tested on Windows and WSL 2 for specific effects. Intel HD Graphics 620 completed an AudioSR Basic GPU model inference and short mono and stereo MusicGen GPU worker jobs from the RC60 packaged extension with OpenVINO 2024.6.0. Its five-second stereo MusicGen Audacity 4 GUI job passed listening review. DeepFilterNet3 compiled on that runtime but timed out during its short GPU job. | Check other Intel effect routes and native Linux GPU routes. Virtual machines without GPU access cannot establish this. |
-| macOS | The Universal PKG installed on Apple Silicon. Audacity 4.0.2 displayed the extension; native ABI and one-second CPU noise GUI job passed. | Intel Mac inference; port other effects. |
+| macOS | The v0.1.1 Universal PKG displayed 16 model choices with estimated sizes and installed the selected DeepFilterNet3 effect on Apple Silicon. Its packaged worker completed a one-second CPU job. All choice-to-effect mappings passed contract checks. | Mac GUI and listening tests for the other model choices; Intel Mac inference. |
 
 The [installer validation matrix](docs/installer_e2e_validation.md) and
 [public readiness checklist](docs/public_readiness.md) track the release gates.
@@ -186,10 +196,13 @@ A source archive does not include model weights or a packaged installer.
 ## Release packages
 
 The [v0.1.0 release](https://github.com/nshid/openvino-bridge/releases/tag/v0.1.0)
-contains Windows and Linux packages and a Mac PKG for CPU noise suppression.
+contains the Windows and Linux packages. The
+[v0.1.1 release](https://github.com/nshid/openvino-bridge/releases/tag/v0.1.1)
+provides the expanded Mac PKG.
 Windows and Mac installers are unsigned. Models and Python packages download
 during setup, so allow enough disk space and a stable connection. Read the
-[release notes](docs/installer_release_notes.md) for the exact test matrix.
+[release notes](docs/installer_release_notes.md) and
+[Mac installation guide](docs/macos_installer.md) for the exact test matrix.
 
 ## Source archive
 
