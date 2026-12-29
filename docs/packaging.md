@@ -1,6 +1,6 @@
 # Packaging and releases
 
-The [v1.0.0 release](https://github.com/nshid/openvino-bridge/releases/tag/v1.0.0)
+The [v1.0.0 release](https://github.com/nshid/openvino-bridge-audacity/releases/tag/v1.0.0)
 provides a Windows x64 setup EXE, Debian/Ubuntu DEB, Fedora/RPM package,
 portable Linux archive, and macOS Universal PKG. All installers configure
 selected Audacity 4 bridge effects for the current user. Audacity 4 and model

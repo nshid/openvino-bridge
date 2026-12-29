@@ -7,7 +7,7 @@ macOS:
 - **Work with music:** HTDemucs stem separation and MusicGen music generation.
 - **Work with speech:** Whisper transcription, with optional speaker matching.
 
-**[Download the latest release](https://github.com/nshid/openvino-bridge/releases/latest)**
+**[Download the latest release](https://github.com/nshid/openvino-bridge-audacity/releases/latest)**
 · [Installation](#installation) · [Device support](#effects-and-device-support)
 
 Audacity 4 workflows have been tested on Windows and Ubuntu under WSL 2. The
@@ -75,7 +75,7 @@ See [Mac installation](docs/macos_installer.md).
 ## Installation
 
 Install [Audacity 4](https://www.audacityteam.org/download/) first. The
-[v1.1.0 release](https://github.com/nshid/openvino-bridge/releases/tag/v1.1.0)
+[v1.1.0 release](https://github.com/nshid/openvino-bridge-audacity/releases/tag/v1.1.0)
 provides a Windows x64 setup EXE, Linux x86_64 DEB, RPM, and portable archive,
 and a macOS Universal PKG. The Mac package offers CPU choices for all five
 effects and Apple GPU for DeepFilterNet3.
@@ -206,7 +206,7 @@ A source archive does not include model weights or a packaged installer.
 
 ## Release packages
 
-The [v1.1.0 release](https://github.com/nshid/openvino-bridge/releases/tag/v1.1.0)
+The [v1.1.0 release](https://github.com/nshid/openvino-bridge-audacity/releases/tag/v1.1.0)
 contains installers for Windows, Linux, and macOS together.
 Windows and Mac installers are unsigned. Models and Python packages download
 during setup, so allow enough disk space and a stable connection. Read the

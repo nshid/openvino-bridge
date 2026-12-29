@@ -1,7 +1,7 @@
 # v0.1.1: expanded macOS installer
 
 This release updates the macOS Universal PKG. The Windows x64 and Linux
-x86_64 installers remain in [v0.1.0](https://github.com/nshid/openvino-bridge/releases/tag/v0.1.0).
+x86_64 installers remain in [v0.1.0](https://github.com/nshid/openvino-bridge-audacity/releases/tag/v0.1.0).
 
 The Mac installer now offers CPU model choices for AudioSR, noise suppression,
 HTDemucs music separation, Whisper transcription, and MusicGen. It supports

@@ -1,11 +1,10 @@
 # Usage overview
 
-This is a development build, not a downloadable installer. The
-[Releases](https://github.com/nshid/openvino-bridge/releases) page will host
-Windows and Linux packages only after they have been built and tested. Intel's
-Audacity 3 plugin installer is not an Audacity 4 installer.
+Download the Audacity 4 installers for Windows, Linux, and macOS from
+[Releases](https://github.com/nshid/openvino-bridge-audacity/releases).
+Intel's Audacity 3 plugin installer is not an Audacity 4 installer.
 
-The current Audacity 4 effect is **OpenVINO Super Resolution**. Select audio,
+This guide covers **OpenVINO Super Resolution**. Select audio,
 open the effect, choose **Basic** for general audio (including music) or
 **Speech** for voice, and select the processing steps. Basic supports FP32 and
 FP16 where both models were installed. The **Match source RMS** checkbox is

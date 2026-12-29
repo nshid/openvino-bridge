@@ -1,6 +1,6 @@
 # macOS installer
 
-The [v1.1.0 Universal package](https://github.com/nshid/openvino-bridge/releases/tag/v1.1.0)
+The [v1.1.0 Universal package](https://github.com/nshid/openvino-bridge-audacity/releases/tag/v1.1.0)
 offers model choices for all five Audacity 4 bridge effects. It contains
 both Apple Silicon and Intel Mac native libraries. Audacity 4 must be installed
 in `/Applications/Audacity 4.app` or `~/Applications/Audacity 4.app` and closed
