@@ -130,8 +130,9 @@ checks; short Windows and WSL Audacity 4 CPU clips passed listening review. Inte
 
 ## Music separation development
 
-The HTDemucs Audacity 4 extension adds drums, bass, other, and vocals tracks
-from a selected 44.1 kHz stereo track. Windows offers CPU, AMD GPU, and an
+The HTDemucs Audacity 4 extension adds stereo drums, bass, other, and vocals
+tracks from a selected 44.1 kHz mono or stereo track. Mono input is duplicated
+to stereo for the model. Windows offers CPU, AMD GPU, and an
 Intel GPU route when OpenVINO assets are configured. Linux offers CPU and can
 expose Intel GPU when the same assets are available. WSL 2 can expose AMD GPU
 when the installed Windows DirectML worker passes an interop preflight; this

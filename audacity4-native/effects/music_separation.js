@@ -65,12 +65,13 @@ exports.createEffect = function () {
             const edit = Project.beginEdit("OpenVINO Music Separation", session);
             const selected = edit.selection.audioTracks;
             if (!selected || selected.length !== 1) {
-                throw new Error("Select exactly one stereo audio track.");
+                throw new Error("Select exactly one audio track.");
             }
             const track = selected[0];
             const rate = Number(track.sampleRate);
-            if (Number(track.channelCount) !== 2 || rate !== 44100) {
-                throw new Error("Music separation requires a 44.1 kHz stereo track. Resample the track first.");
+            const channels = Number(track.channelCount);
+            if ((channels !== 1 && channels !== 2) || rate !== 44100) {
+                throw new Error("Music separation requires a 44.1 kHz mono or stereo track. Resample the track first.");
             }
             const start = Number(edit.selection.start);
             const end = Number(edit.selection.end);
@@ -83,7 +84,7 @@ exports.createEffect = function () {
             const inputPath = pathJoin(jobDir, "input.wav");
             const outputPath = pathJoin(jobDir, "drums.wav");
             const logPath = pathJoin(jobDir, "process-" + Date.now() + ".log");
-            const reader = track.openReader({ channelCount: 2, sampleRate: rate,
+            const reader = track.openReader({ channelCount: channels, sampleRate: rate,
                                               start: start, end: end });
             const input = invoke(lib, "writer_open", [inputPath, 2, rate]);
             let written = 0;
@@ -91,7 +92,9 @@ exports.createEffect = function () {
                 while (written < frames) {
                     const chunk = reader.read(Math.min(CHUNK, frames - written));
                     if (!chunk) break;
-                    invoke(lib, "writer_write", [input, chunk.channels[0], chunk.channels[1]]);
+                    const left = chunk.channels[0];
+                    const right = channels === 2 ? chunk.channels[1] : left;
+                    invoke(lib, "writer_write", [input, left, right]);
                     written += chunk.sampleCount;
                     chunk.release();
                     if (!task.report(0.08 * written / frames, "Preparing input...")) {

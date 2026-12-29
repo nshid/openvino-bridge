@@ -131,7 +131,9 @@ arguments to test another file.
 
 The model takes a fixed 343,980-sample segment at 44.1 kHz, even for a short
 selection. This makes a two-second trial costly on a small CPU. The worker
-currently accepts only 44.1 kHz stereo WAVs. For the separate OpenVINO worker,
+currently accepts only 44.1 kHz stereo WAVs. The Audacity 4 effect duplicates
+44.1 kHz mono input into two channels before calling the worker and creates
+stereo stem tracks. For the separate OpenVINO worker,
 model files must be named
 `htdemucs_v4.xml` and `htdemucs_v4.bin` in the model root. Run the worker with
 an OpenVINO, PyTorch, and NumPy environment:
