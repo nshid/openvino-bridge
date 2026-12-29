@@ -13,7 +13,8 @@ macOS:
 Audacity 4 workflows have been tested on Windows and Ubuntu under WSL 2. The
 macOS installer offers CPU choices for all five tools; DeepFilterNet3 also
 passed short Apple Silicon CPU and GPU tests. See the
-[v1.1.0 release notes](docs/release_v1.1.0.md) for tested routes and limits.
+[v1.1.1 release notes](docs/release_v1.1.1.md) for the current update and
+tested routes.
 
 This is an independent project and is not affiliated with Audacity, Intel, or
 AudioSR.
@@ -75,13 +76,13 @@ See [Mac installation](docs/macos_installer.md).
 ## Installation
 
 Install [Audacity 4](https://www.audacityteam.org/download/) first. The
-[v1.1.0 release](https://github.com/nshid/openvino-bridge-audacity/releases/tag/v1.1.0)
+[v1.1.1 release](https://github.com/nshid/openvino-bridge-audacity/releases/tag/v1.1.1)
 provides a Windows x64 setup EXE, Linux x86_64 DEB, RPM, and portable archive,
 and a macOS Universal PKG. The Mac package offers CPU choices for all five
 effects and Apple GPU for DeepFilterNet3.
 It downloads selected models and Python dependencies during setup; the small
 installer files are not offline bundles. See the
-[v1.1.0 release notes](docs/release_v1.1.0.md) for tested systems,
+[v1.1.1 release notes](docs/release_v1.1.1.md) for tested systems,
 prerequisites, and limits. Development bundle entry points are also available:
 
 - **Windows:** Run `audacity4-native/install_bridge.ps1 -CheckOnly` from an x64
@@ -207,11 +208,11 @@ A source archive does not include model weights or a packaged installer.
 
 ## Release packages
 
-The [v1.1.0 release](https://github.com/nshid/openvino-bridge-audacity/releases/tag/v1.1.0)
+The [v1.1.1 release](https://github.com/nshid/openvino-bridge-audacity/releases/tag/v1.1.1)
 contains installers for Windows, Linux, and macOS together.
 Windows and Mac installers are unsigned. Models and Python packages download
 during setup, so allow enough disk space and a stable connection. Read the
-[v1.1.0 release notes](docs/release_v1.1.0.md) and
+[v1.1.1 release notes](docs/release_v1.1.1.md) and
 [Mac installation guide](docs/macos_installer.md) for the exact test matrix.
 
 ## Source archive

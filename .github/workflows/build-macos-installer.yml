@@ -1,0 +1,51 @@
+name: Build macOS installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Package version
+        required: true
+        default: 1.1.1
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Acquire previously tested universal native bridge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p inputs wheels/arm wheels/intel output
+          gh release download v1.1.0 --pattern 'openvino-bridge-audacity4-1.1.0-macos-universal.pkg' --dir inputs
+          echo 'bdf1fd8d01d87d6cef630f2b9f3a15d8526d6212f156d88519249935c7418753  inputs/openvino-bridge-audacity4-1.1.0-macos-universal.pkg' | shasum -a 256 -c -
+          pkgutil --expand-full inputs/openvino-bridge-audacity4-1.1.0-macos-universal.pkg inputs/expanded
+          find inputs/expanded -name openvino_bridge_native.dylib -type f -print
+          native="$(find inputs/expanded -name openvino_bridge_native.dylib -type f -print -quit)"
+          test -n "$native"
+          lipo "$native" -verify_arch arm64 x86_64
+          cp "$native" inputs/openvino_bridge_native.dylib
+      - name: Acquire pinned uv wheels for both architectures
+        run: |
+          python3 -m pip download --no-deps --only-binary=:all: --platform macosx_11_0_arm64 --dest wheels/arm 'uv==0.9.21'
+          python3 -m pip download --no-deps --only-binary=:all: --platform macosx_10_12_x86_64 --dest wheels/intel 'uv==0.9.21'
+          test "$(find wheels/arm -name '*.whl' | wc -l | tr -d ' ')" = 1
+          test "$(find wheels/intel -name '*.whl' | wc -l | tr -d ' ')" = 1
+      - name: Build and inspect package
+        env:
+          OPENVINO_BRIDGE_PACKAGE_VERSION: ${{ inputs.version }}
+        run: |
+          bash audacity4-native/package/build_macos_package.sh "$PWD" "$PWD/inputs/openvino_bridge_native.dylib" "$(find "$PWD/wheels/arm" -name '*.whl' -print -quit)" "$(find "$PWD/wheels/intel" -name '*.whl' -print -quit)" "$PWD/output/openvino-bridge-audacity4-${OPENVINO_BRIDGE_PACKAGE_VERSION}-macos-universal.pkg"
+          pkgutil --expand-full "output/openvino-bridge-audacity4-${OPENVINO_BRIDGE_PACKAGE_VERSION}-macos-universal.pkg" output/expanded
+          bundled="$(find output/expanded -path '*/audacity4-native/effects/music_separation.js' -type f -print -quit)"
+          test -n "$bundled"
+          grep -q '44.1 kHz mono or stereo track' "$bundled"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-installer-${{ inputs.version }}
+          path: output/*.pkg
+          if-no-files-found: error
