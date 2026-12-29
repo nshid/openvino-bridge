@@ -3,8 +3,9 @@
 OpenVINO Bridge is an independent Audacity 4 extension project for Windows,
 Linux, and macOS. It has adapters for AudioSR super resolution, DeepFilterNet3 noise
 suppression, HTDemucs music separation, Whisper transcription, and MusicGen.
-The v1.1.0 release brings Windows, Linux, and macOS installers together and
-adds Apple GPU noise suppression on Apple Silicon.
+The v1.1.1 release adds 44.1 kHz mono input for Windows and Linux music
+separation. Its Mac installer is the previously validated v1.1.0 package;
+Apple GPU noise suppression remains available on Apple Silicon.
 This versioned page is the source for the GitHub wiki Home page.
 
 ## Start here
@@ -20,8 +21,8 @@ This versioned page is the source for the GitHub wiki Home page.
 - [Music generation](https://github.com/nshid/openvino-bridge-audacity/blob/main/docs/music_generation.md)
 - [Packaging and release criteria](https://github.com/nshid/openvino-bridge-audacity/blob/main/docs/packaging.md)
 - [Source notes](https://github.com/nshid/openvino-bridge-audacity/blob/main/docs/source_release_notes.md)
-- [Release packages and tested systems](https://github.com/nshid/openvino-bridge-audacity/blob/main/docs/release_v1.1.0.md)
-- [Windows, Linux, and Mac installers](https://github.com/nshid/openvino-bridge-audacity/releases/tag/v1.1.0)
+- [Release packages and tested systems](https://github.com/nshid/openvino-bridge-audacity/blob/main/docs/release_v1.1.1.md)
+- [Windows, Linux, and Mac installers](https://github.com/nshid/openvino-bridge-audacity/releases/tag/v1.1.1)
 - [Installer and GPU routes](https://github.com/nshid/openvino-bridge-audacity/wiki/Installer-and-GPU-Routes)
 
 ## Current validation
@@ -34,14 +35,14 @@ Check the README for per-effect device status before installing.
 
 ## Installer status
 
-The v1.1.0 release includes a Windows x64 EXE, Linux x86_64 DEB, RPM, and
-portable archive, plus a Mac Universal PKG. The Mac package offers all five
-effects with CPU model choices and Apple GPU for DeepFilterNet3 on Apple
+The v1.1.1 release includes a Windows x64 EXE, Linux x86_64 DEB, RPM, and
+portable archive, plus the unchanged v1.1.0 Mac Universal PKG. The Mac package
+offers all five effects with CPU model choices and Apple GPU for DeepFilterNet3 on Apple
 Silicon. The v1.1.0 package completed a short Audacity 4 Apple GPU job and
 packaged CPU and GPU inference jobs. Other Mac GPU backends and Intel Mac
 inference need implementation or validation. Models and Python dependencies
 download during setup. Native Linux GPU routes need broader validation. Read the
-[v1.1.0 release notes](https://github.com/nshid/openvino-bridge-audacity/blob/main/docs/release_v1.1.0.md)
+[v1.1.1 release notes](https://github.com/nshid/openvino-bridge-audacity/blob/main/docs/release_v1.1.1.md)
 before installing.
 
 ## Support

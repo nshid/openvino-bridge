@@ -79,7 +79,9 @@ Install [Audacity 4](https://www.audacityteam.org/download/) first. The
 [v1.1.1 release](https://github.com/nshid/openvino-bridge-audacity/releases/tag/v1.1.1)
 provides a Windows x64 setup EXE, Linux x86_64 DEB, RPM, and portable archive,
 and a macOS Universal PKG. The Mac package offers CPU choices for all five
-effects and Apple GPU for DeepFilterNet3.
+effects and Apple GPU for DeepFilterNet3. The v1.1.1 release carries forward
+the v1.1.0 Mac PKG; the new mono music-separation input is available in the
+v1.1.1 Windows and Linux packages only.
 It downloads selected models and Python dependencies during setup; the small
 installer files are not offline bundles. See the
 [v1.1.1 release notes](docs/release_v1.1.1.md) for tested systems,
@@ -210,6 +212,8 @@ A source archive does not include model weights or a packaged installer.
 
 The [v1.1.1 release](https://github.com/nshid/openvino-bridge-audacity/releases/tag/v1.1.1)
 contains installers for Windows, Linux, and macOS together.
+The macOS installer is the unchanged v1.1.0 package, labeled with its original
+version; the focused v1.1.1 fix is in the Windows and Linux packages.
 Windows and Mac installers are unsigned. Models and Python packages download
 during setup, so allow enough disk space and a stable connection. Read the
 [v1.1.1 release notes](docs/release_v1.1.1.md) and
