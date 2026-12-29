@@ -3,9 +3,10 @@
 OpenVINO Bridge is an independent Audacity 4 extension project for Windows,
 Linux, and macOS. It has adapters for AudioSR super resolution, DeepFilterNet3 noise
 suppression, HTDemucs music separation, Whisper transcription, and MusicGen.
-The v1.1.1 release adds 44.1 kHz mono input for Windows and Linux music
-separation. Its Mac installer is the previously validated v1.1.0 package;
-Apple GPU noise suppression remains available on Apple Silicon.
+The v1.1.1 release adds 44.1 kHz mono input for music separation. Windows and
+Linux CPU checks passed; the Mac package was rebuilt and inspected, with Mac
+inference awaiting a later test. Apple GPU noise suppression remains available
+on Apple Silicon.
 This versioned page is the source for the GitHub wiki Home page.
 
 ## Start here
@@ -36,7 +37,7 @@ Check the README for per-effect device status before installing.
 ## Installer status
 
 The v1.1.1 release includes a Windows x64 EXE, Linux x86_64 DEB, RPM, and
-portable archive, plus the unchanged v1.1.0 Mac Universal PKG. The Mac package
+portable archive, plus a Mac Universal PKG. The Mac package
 offers all five effects with CPU model choices and Apple GPU for DeepFilterNet3 on Apple
 Silicon. The v1.1.0 package completed a short Audacity 4 Apple GPU job and
 packaged CPU and GPU inference jobs. Other Mac GPU backends and Intel Mac

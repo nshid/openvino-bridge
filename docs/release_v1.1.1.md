@@ -11,7 +11,7 @@ stems. Stereo input continues to work. Music separation still requires a
 | `openvino-bridge-audacity4-1.1.1-amd64.deb` | Debian/Ubuntu x86_64 |
 | `openvino-bridge-audacity4-1.1.1-1.x86_64.rpm` | Fedora/RPM x86_64 |
 | `openvino-bridge-audacity4-1.1.1-linux-x86_64-portable.tar.gz` | Portable Linux x86_64 |
-| `openvino-bridge-audacity4-1.1.0-macos-universal.pkg` | Apple Silicon and Intel Mac; carried forward from v1.1.0 |
+| `openvino-bridge-audacity4-1.1.1-macos-universal.pkg` | Apple Silicon and Intel Mac |
 
 Close Audacity 4 before installing. Installers configure selected effects and
 download model assets and Python dependencies as needed. They do not bundle
@@ -26,15 +26,15 @@ planned for v1.2.0. The mono/stereo JavaScript handoff test passed. Two-second
 stereo stems, with matching peaks and mixture error. The Linux DEB, RPM, and
 portable archive were checked for version and updated extension contents; the
 Windows EXE was compiled and reports version 1.1.1. The
-[macOS package build](https://github.com/nshid/openvino-bridge-audacity/actions/runs/52596122094)
-could not acquire a hosted runner, so the previously validated v1.1.0
-Mac installer is included unchanged. The new mono music-separation input is
-therefore in the v1.1.1 source and Windows/Linux packages, but **not** in the
-Mac installer. This point update did not repeat complete GUI installer flows,
-listening tests, or Mac, Intel GPU, and AMD GPU inference. Earlier validated
+[macOS package build](https://github.com/nshid/openvino-bridge-audacity/actions/runs/52597924470)
+passed its Universal native-library and packaged mono-code checks. Its native
+library is the previously validated v1.1.0 build; the extension source was
+updated for v1.1.1. This point update did not repeat complete GUI installer
+flows, listening tests, or Mac, Intel GPU, and AMD GPU inference. Earlier validated
 routes and their limits are documented in the
-[v1.1.0 notes](release_v1.1.0.md); those results do not establish that every
-model, device, and operating system combination works.
+[v1.1.0 notes](https://github.com/nshid/openvino-bridge-audacity/blob/main/docs/release_v1.1.0.md).
+Those results do not establish that every model, device, and operating system
+combination works.
 
 Report issues with the operating system, Audacity version, chosen model and
 device, and a bridge job log. Remove private paths and audio before sharing.
