@@ -21,11 +21,13 @@ SHA-256 checksum file is included.
 ## Validation and limits
 
 This is a focused point update, with broader installer and device testing
-planned for v1.2.0. A two-second 44.1 kHz mono handoff test passed, and a
-Windows CPU HTDemucs run produced four stereo stems from its upmixed input.
-The matching Linux CPU probe and package checks are recorded with the release
-build results. macOS, Intel GPU, and AMD GPU routes were not rerun for this
-point update. Earlier validated routes and their limits are documented in the
+planned for v1.2.0. The mono/stereo JavaScript handoff test passed. Two-second
+44.1 kHz CPU HTDemucs runs on Windows and Ubuntu under WSL 2 produced four
+stereo stems, with matching peaks and mixture error. The Linux DEB, RPM, and
+portable archive were checked for version and updated extension contents; the
+Windows EXE was compiled and reports version 1.1.1. This point update did not
+repeat complete GUI installer flows, listening tests, or Mac, Intel GPU, and
+AMD GPU inference. Earlier validated routes and their limits are documented in the
 [v1.1.0 notes](release_v1.1.0.md); those results do not establish that every
 model, device, and operating system combination works.
 
